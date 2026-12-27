@@ -20,6 +20,13 @@ const Upload = () => {
 
   const history = useHistory()
 
+  // A successful upload navigates away, as can the user during metadata entry.
+  React.useEffect(() => {
+    return () => {
+      if (connectionSocket) connectionSocket.close()
+    }
+  }, [connectionSocket])
+
   // Initiates the submission process via websockets
   const onSubmit = async (data) => {
     const { name, machine, description, temperature, study } = data
@@ -40,12 +47,13 @@ const Upload = () => {
       apiWebSocket.connect('registry/upload', {
         onConnect(event, socket) {
           setConnectionSocket(socket)
-          // Send information to create assay in backend
+          // The server commits the assay before accepting file bytes.
           socket.send(JSON.stringify({ type: 'init_upload', data: form }))
         },
         onReceiveHandlers: {
           ready_for_file(msg, e, socket) {
             if (!msg.data || !msg.data.assay_id) {
+              setLoading(false)
               message.error('There was an error while creating the assay.')
               socket.close()
               return
@@ -95,6 +103,8 @@ const Upload = () => {
   const onSubmitExtraInfo = (data) => {
     // Submit sample metadata required by backend
     setExtraDataLoading(true)
+    // Metadata IDs are positional. Preserve the server's label order within
+    // each category when converting fields such as dna-0 and dna-1 to arrays.
     const dataToSend = Object.entries(data).reduce((acc, [key, { value }]) => {
       const reg = key.match(/^(\w+)-\d+$/)[1]
       if (!acc[reg]) {

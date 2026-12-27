@@ -16,104 +16,64 @@ class ReadAnyWriteAuthenticated(BasePermission):
 
 
 class StudyPermission(ReadAnyWriteAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """Only the study owner may edit it."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             return True
         return request.user == obj.owner
 
 
 class AssayPermission(ReadAnyWriteAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """Only the parent study owner may edit an assay."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             return True
         return request.user == obj.study.owner
 
 
 class MediaPermission(ReadAnyWriteAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """Only the owner may edit a medium with no samples."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             return True
-        else:
-            if len(obj.sample_set.all()) == 0 and request.user == obj.owner:
-                return True
-            return False
+        return request.user.pk == obj.owner_id and not obj.sample_set.exists()
 
 
 class StrainPermission(ReadAnyWriteAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """Only the owner may edit a strain with no samples."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             return True
-        else:
-            if len(obj.sample_set.all()) == 0 and request.user == obj.owner:
-                return True
-            return False
+        return request.user.pk == obj.owner_id and not obj.samples.exists()
 
 
 class ChemicalPermission(ReadAnyWriteAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """Only the owner may edit a chemical with no supplements."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             # The return was missing here, so this fell through to None and
             # every chemical detail read was refused, including the owner's.
             return True
-        else:
-            if len(obj.supplement_set.all()) == 0 and request.user == obj.owner:
-                return True
-            return False
+        return request.user.pk == obj.owner_id and not obj.supplement_set.exists()
 
 class SupplementPermission(ReadAnyWriteAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """Only the owner may edit a supplement with no samples."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             return True
-        else:
-            if len(obj.samples.all()) == 0 and request.user == obj.owner:
-                return True
-            return False
+        return request.user.pk == obj.owner_id and not obj.samples.exists()
 
 
 class DnaPermission(ReadAnyWriteAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """The caller must own every study that uses this DNA through a vector."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             return True
         else:
@@ -125,13 +85,9 @@ class DnaPermission(ReadAnyWriteAuthenticated):
 
 
 class VectorPermission(ReadAnyWriteAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """The caller must own every study that uses this vector."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             return True
         else:
@@ -142,54 +98,35 @@ class VectorPermission(ReadAnyWriteAuthenticated):
 
 
 class SamplePermission(ReadAnyWriteAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """Editing requires ownership of the parent study."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             return True
         return request.user == obj.assay.study.owner
 
 
 class SignalPermission(ReadAnyWriteAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """Only the owner may edit a signal without measurements."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             return True
-        else:
-            if len(obj.measurement_set.all()) == 0 and request.user == obj.owner:
-                return True
-            return False
+        return request.user.pk == obj.owner_id and not obj.measurement_set.exists()
 
 
 class MeasurementPermission(ReadAnyWriteAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """Editing requires ownership of the sample’s study."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             return True
         else:
             return request.user == obj.sample.assay.study.owner
 
 class UserPermission(IsAuthenticated):
-    """
-    Object-level permission to only allow owners of an object to edit it.
-    """
+    """Allow authenticated reads from the identifier lookup."""
 
     def has_object_permission(self, request, view, obj):
-        # Read permissions are allowed to any request,
-        # so we'll always allow GET, HEAD or OPTIONS requests.
         if request.method in SAFE_METHODS:
             return True

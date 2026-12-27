@@ -21,7 +21,15 @@ class StudySerializer(serializers.ModelSerializer):
         fields = '__all__'
 
     def get_is_owner(self, obj):
-       return self.context['request'].user.id == obj.owner.id
+        return self.context['request'].user.id == obj.owner_id
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Only the owner manages sharing. Public readers need no email list.
+        if not data['is_owner']:
+            data['shared_with'] = []
+            data['collaborators'] = []
+        return data
 
     def get_collaborators(self, obj):
         # shared_with writes by email, so it cannot also carry usernames. This
@@ -36,11 +44,16 @@ class StudySerializer(serializers.ModelSerializer):
         user = self.context['request'].user
         if not user.is_authenticated:
             return False
-        return obj.shared_with.filter(pk=user.pk).exists()
+        return any(u.pk == user.pk for u in obj.shared_with.all())
 
 
 class AssaySerializer(serializers.ModelSerializer):
     id = serializers.ReadOnlyField()
+
+    def validate_study(self, study):
+        if study.owner_id != self.context['request'].user.pk:
+            raise serializers.ValidationError('You must own the destination study.')
+        return study
 
     class Meta:
         model = Assay
@@ -107,61 +120,55 @@ class VectorSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Vector
-        fields = '__all__'#['id', 'name', 'dnas']
+        fields = '__all__'
 
-
-class SampleSerializerCreate(serializers.ModelSerializer):
-    id = serializers.ReadOnlyField()
-
-    class Meta:
-        model = Sample
-        fields = ['id', 'assay', 'media', 'strain', 'row', 'col', 'vector']
 
 class SampleSerializer(serializers.ModelSerializer):
     id = serializers.ReadOnlyField()
 
+    def validate_assay(self, assay):
+        if assay.study.owner_id != self.context['request'].user.pk:
+            raise serializers.ValidationError('You must own the destination study.')
+        return assay
+
     class Meta:
         model = Sample
         fields = '__all__'
+
+
+class SampleSerializerCreate(SampleSerializer):
+    """POST uses this smaller field set. PATCH attaches supplements and sboluri."""
+
+    class Meta(SampleSerializer.Meta):
+        fields = ['id', 'assay', 'media', 'strain', 'row', 'col', 'vector']
 
 
 class SignalSerializer(serializers.ModelSerializer):
     id = serializers.ReadOnlyField()
     owner = serializers.HiddenField(default=serializers.CurrentUserDefault())
 
+    def validate_color(self, value):
+        return value.lower()
+
     class Meta:
         model = Signal
         fields = '__all__'
+        extra_kwargs = {'color': {'allow_blank': True}}
 
-    def to_internal_value(self, data):
-        color = data.get('color') or ''
-        validated = {
-                'id': data.get('id'),
-                'name': data.get('name'),
-                'description': data.get('description'),
-                'color': str(color).lower(),
-                'owner_id': self.context['request'].user.id,
-                }
-        return validated
-        
 
 class MeasurementSerializer(serializers.ModelSerializer):
     id = serializers.ReadOnlyField()
 
+    def validate_sample(self, sample):
+        if sample.assay.study.owner_id != self.context['request'].user.pk:
+            raise serializers.ValidationError('You must own the destination study.')
+        return sample
+
     class Meta:
         model = Measurement
         fields = '__all__'
-        '''
-        fields = (
-            'id', 'signal', 'value', 'time', 'sample',
-            'study',
-            'assay',
-            'dna',
-            'media',
-            'strain',
-            'inducer'
-        )
-        '''
+
+
 class UserSerializer(serializers.ModelSerializer):
     id = serializers.ReadOnlyField()
 
@@ -171,33 +178,3 @@ class UserSerializer(serializers.ModelSerializer):
         # hash and the is_superuser/is_staff flags to any authenticated caller.
         # Only what the share-study picker needs is exposed.
         fields = ['id', 'username', 'email']
-    
-    '''
-    def get_study(self, obj):
-        return obj.sample.assay.study.name
-    def get_assay(self, obj):
-        return obj.sample.assay.name
-    def get_dna(self, obj):
-        return obj.sample.dna.names
-    def get_media(self, obj):
-        return obj.sample.media.name
-    def get_strain(self, obj):
-        return obj.sample.strain.name
-    def get_inducer(self, obj):
-        return obj.sample.inducer.names
-    '''
-
-
-'''
-class GroupSerializer(serializers.ModelSerializer):
-    id = serializers.ReadOnlyField()
-    class Meta:
-        model = Group
-        fields = '__all__'
-
-class UserProfileInfoSerializer(serializers.ModelSerializer):
-    id = serializers.ReadOnlyField()
-    class Meta:
-        model = UserProfileInfo
-        fields = '__all__'
-'''

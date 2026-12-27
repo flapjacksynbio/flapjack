@@ -1,12 +1,13 @@
 # Smoothing in the rate analyses: what the code actually does
 
-Prepared 2026-08-03 for team discussion. No code has been changed. The three
-tracked entries in this area (the lowess crash, the zero pre-smoothing crash, and
-the Rho shape mismatch) are held until this is settled, because the correct fix
-for the first two depends on a decision that is scientific rather than technical.
+This report records the discussion on 2026-08-03. Its code excerpts and
+line numbers describe that revision. For current request parameters and
+limitations, see the [API guide](api/index.html.md#run-an-analysis).
 
-Affects `flapjack_api/analysis/analysis.py`, methods `velocity` (line 202) and
-`expression_rate_indirect` (line 273).
+The current implementation rounds even Savitzky-Golay widths up. Use an odd
+pre-smoothing width of at least three. The interpolator still requires an
+initialized smoothed series. Rho now matches reference values by sample.
+The derivative and sampling-interval questions below remain relevant.
 
 ## Summary
 

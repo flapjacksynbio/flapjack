@@ -52,8 +52,13 @@ remove_background = {
         'Background Correct': True
     }
 
-# Main analysis class
 class Analysis:
+    """Run one request's analysis across samples, sharing its control cache.
+
+    Both WebSocket consumers call analyze_data once per sample. Keep IDs for
+    database lookups and use the display columns only for grouping and labels.
+    """
+
     def __init__(self, params, signals):
         self.set_params(params)
         self.signals = signals
@@ -75,6 +80,7 @@ class Analysis:
             'Background Correct': self.background_correct
         }
         self.background = {}
+        self.sample_context = {}
 
     def set_params(self, params):
         self.analysis_type = params['type']
@@ -106,9 +112,23 @@ class Analysis:
         df = analysis_func(df)
         return df
 
-    def compute_background(self, assay, media, strain):
-        s = Sample.objects.filter(assay__name__exact=assay) \
-                            .filter(media__name__exact=media)
+    def load_sample_context(self, df):
+        # Resolve IDs in one query before the consumer splits the frame by
+        # sample. Assay and medium names are not unique across studies.
+        if remove_background[self.analysis_type]:
+            samples = Sample.objects.filter(pk__in=df['Sample'].unique())
+            self.sample_context = {
+                pk: (assay, media) for pk, assay, media in
+                samples.values_list('pk', 'assay_id', 'media_id')
+            }
+
+    def compute_background(self, assay_id, media_id):
+        """Compute per-signal means and deviations on aligned control wells.
+
+        The biomass baseline uses cell-free wells. The reporter baseline
+        includes all vector-free wells in the same assay and medium.
+        """
+        s = Sample.objects.filter(assay_id=assay_id, media_id=media_id)
         samps_no_cells = s.filter(vector__isnull=True).filter(strain__isnull=True)
         samps_no_dna = s.filter(vector__isnull=True)
         meas_no_cells = get_measurements(samps_no_cells)
@@ -130,7 +150,7 @@ class Analysis:
             vals = np.array(vals)
             bg_media[name] = (np.mean(vals, axis=0), np.std(vals, axis=0))
 
-        # Compute strain background
+        # Reporter controls have no vector. They need not share a strain.
         bg_strain = {}
         grouped_meas = meas_no_dna.groupby('Signal_id')
         for name,data_meas in grouped_meas:
@@ -144,18 +164,21 @@ class Analysis:
 
         return bg_media,bg_strain
 
-    def get_background(self, assay, media, strain):
-        key = (assay, media, strain)
+    def get_background(self, sample_id):
+        if sample_id not in self.sample_context:
+            # Direct analysis calls may not have preloaded the sample IDs.
+            self.sample_context[sample_id] = Sample.objects.values_list(
+                'assay_id', 'media_id').get(pk=sample_id)
+        key = self.sample_context[sample_id]
         if key not in self.background:
-            print('Computing background for ', assay, media, strain, flush=True)
-            self.background[key] = self.compute_background(assay, media, strain)
+            self.background[key] = self.compute_background(*key)
         return self.background[key]
 
     def bg_correct(self, df):
         # Empty dataframe to accumulate result
         meas_bg_corrected = pd.DataFrame()
 
-        # Ignore background samples
+        # Vector-free samples contribute controls but are excluded from results.
         if len(df)==0:
             print('bg_correct got empty dataframe', flush=True)
             return df
@@ -168,10 +191,7 @@ class Analysis:
         rows = []
         grouped_sample = meas.groupby('Sample')
         for samp_id,sample_data in grouped_sample:
-            assay = sample_data['Assay'].values[0]
-            media = sample_data['Media'].values[0]
-            strain = sample_data['Strain'].values[0]
-            bg_media, bg_strain = self.get_background(assay, media, strain)
+            bg_media, bg_strain = self.get_background(samp_id)
             grouped_name = sample_data.groupby('Signal_id')   
             # Loop over measurement names
             for name,meas_data in grouped_name:
@@ -207,7 +227,7 @@ class Analysis:
                 rows.append(meas_data)
 
         if len(rows)>0:
-            meas_bg_corrected = meas_bg_corrected.append(rows)        
+            meas_bg_corrected = pd.concat(rows)
         # Remove data meeting correction criteria
         if len(meas_bg_corrected)>0:
             meas_bg_corrected = meas_bg_corrected.dropna(subset=['Measurement'])
@@ -233,8 +253,8 @@ class Analysis:
         result = pd.DataFrame()
         rows = []
 
-        # None means "no smoothing possible with that width", which is how a
-        # zero or even parameter now degrades instead of raising inside scipy.
+        # Even widths round up. Use a valid pre-window (at least three)
+        # because the interpolation below requires a smoothed series.
         _w1 = savgol_window(self.smoothing_param1)
         _w2 = savgol_window(self.smoothing_param2)
 
@@ -272,7 +292,8 @@ class Analysis:
                     # Interpolation
                     sval = interp1d(time, sval)
 
-                    # Compute expression rate for time series
+                    # The derivative uses the raw series and unit sample spacing.
+                    # See docs/analysis-smoothing-report.md before changing units.
                     velocity = np.gradient(ival(time), time) if _w1 is None else savgol_filter(
                         ival(time), _w1, 2, deriv=1, mode='interp')
     
@@ -288,7 +309,7 @@ class Analysis:
                     data = data.assign(Velocity=velocity)
                     rows.append(data)
         if len(rows)>0:
-            result = result.append(rows)
+            result = pd.concat(rows)
         else:
             print('No rows to add to velocity dataframe', flush=True)
 
@@ -309,8 +330,8 @@ class Analysis:
         result = pd.DataFrame()
         rows = []
 
-        # None means "no smoothing possible with that width", which is how a
-        # zero or even parameter now degrades instead of raising inside scipy.
+        # Even widths round up. Use a valid pre-window (at least three)
+        # because the interpolation below requires a smoothed series.
         _w1 = savgol_window(self.smoothing_param1)
         _w2 = savgol_window(self.smoothing_param2)
 
@@ -390,7 +411,7 @@ class Analysis:
                     data = data.assign(Rate=ksynth)
                     rows.append(data)
         if len(rows)>0:
-            result = result.append(rows)
+            result = pd.concat(rows)
         else:
             print('No rows to add to expression rate dataframe', flush=True)
 
@@ -461,7 +482,7 @@ class Analysis:
                         print('Fitting direct expression rates failed!', flush=True)
 
         if len(rows)>0:
-            result = result.append(rows)
+            result = pd.concat(rows)
             result = result.dropna(subset=['Rate'])
         else:
             print('No rows to add to expression rate dataframe', flush=True)
@@ -536,7 +557,7 @@ class Analysis:
                     rows.append(data)
 
         if len(rows)>0:
-            result = result.append(rows)
+            result = pd.concat(rows)
             result = result.dropna(subset=['Rate'])
         else:
             print('No rows to add to expression rate dataframe', flush=True)
@@ -545,9 +566,7 @@ class Analysis:
     # Analysis functions that compute value from a dataframe with given keyword args
     # ----------------------------------------------------------------------------------
     def mean_expression(self, df):
-        '''
-        Return a dataframe containing the mean value for each sample,name in the input dataframe df
-        '''
+        """Return the mean expression per sample and signal name."""
         agg = {}
         for column_name in df.columns:
             if column_name!='Sample' and column_name!='Signal':
@@ -559,9 +578,7 @@ class Analysis:
         return mean     
 
     def max_expression(self, df):
-        '''
-        Return a dataframe containing the mean value for each sample,name in the input dataframe df
-        '''
+        """Return the maximum expression per sample and signal name."""
         agg = {}
         for column_name in df.columns:
             if column_name!='Sample' and column_name!='Signal':
@@ -573,9 +590,7 @@ class Analysis:
         return maxx     
 
     def mean_velocity(self, df):
-        '''
-        Return a dataframe containing the max value for each sample,name in the input dataframe df
-        '''
+        """Return the mean velocity per sample and signal name."""
         df = self.velocity(df)
         agg = {}
         for column_name in df.columns:
@@ -587,9 +602,7 @@ class Analysis:
         return mean_expr    
 
     def max_velocity(self, df):
-        '''
-        Return a dataframe containing the max velocity for each sample,name in the input dataframe df
-        '''
+        """Return the maximum velocity per sample and signal name."""
         df = self.velocity(df)
         agg = {}
         for column_name in df.columns:
@@ -603,6 +616,7 @@ class Analysis:
     # Other analysis types that make different forms of resulting data
     # ----
     def induction_curve(self, df):
+        """Locate the chosen chemical per sample before applying the nested function."""
         data = df[df['Chemical_id'].apply(lambda x: self.chemical_id in x)]
         if len(data)==0:
             # The data does not correspond to the specified chemicals
@@ -674,7 +688,6 @@ class Analysis:
         density_df = get_biomass(df, self.density_name)
         density_df = self.bg_correct(density_df)
         
-        result = pd.DataFrame()
         rows = []
 
         grouped_samples = df.groupby('Sample')
@@ -747,10 +760,9 @@ class Analysis:
                     data['Alpha'] = np.nan
                 # Append to list of rows to append to result
                 rows.append(data)
-        # Append alpha values to result df
-        if len(rows)>0:
-            result=result.append(rows)
-        return result
+        # Each item is a Series, unlike the frames collected for time series.
+        # Rho needs one row per signal and a unique index for JSON export.
+        return pd.DataFrame(rows).reset_index(drop=True)
 
     def ratiometric_rho(self, df):
         # Parameters:

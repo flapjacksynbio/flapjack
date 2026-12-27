@@ -29,6 +29,8 @@ def analyze_sample(analysis, group):
 
 
 class AnalysisConsumer(AsyncWebsocketConsumer):
+    """Stream one JSON-encoded table per sample, followed by a finished frame."""
+
     async def connect(self):
         self.user = self.scope["user"]
         await self.accept()
@@ -53,21 +55,21 @@ class AnalysisConsumer(AsyncWebsocketConsumer):
         analysis_params = params['analysis']
         signals = params.get('signal')
         df = await fetch_measurements(params, signals, self.user)
-        if analysis_params:
+        if analysis_params and not df.empty:
             analysis = Analysis(analysis_params, signals)
             await self.run_analysis(df, analysis)
-        # Send back finished message
+        # Empty queries also terminate here, without any progress frames.
         await self.send(text_data=json.dumps({
             'type': 'finished'
         }))
 
     async def run_analysis(self, df, analysis):
+        await database_sync_to_async(analysis.load_sample_context)(df)
         grouped = df.groupby('Sample')
         n_samples = len(grouped)
         progress = 0
         for id,g in grouped:
             result_df = await analyze_sample(analysis, g)
-            #result_dfs.append(result_df)
             progress += 1
             await self.send(text_data=json.dumps({
                 'type': 'progress_update',
@@ -75,5 +77,4 @@ class AnalysisConsumer(AsyncWebsocketConsumer):
                 'data': result_df.to_json()
             }))
             await asyncio.sleep(0)
-        #return df
 

@@ -1,0 +1,1341 @@
+asyncapi: 3.0.0
+info:
+  title: Flapjack WebSocket client
+  version: 1.0.0
+  description: Actions are from the connecting client perspective. Use GET /api/info/ to discover ws_api and replace
+    the local server and /ws/ prefix. Supply ?token=ACCESS on every handshake. Use one operation per connection.
+    Schemas describe recommended client input, not server-side validation.
+defaultContentType: application/json
+servers:
+  local:
+    host: localhost:8000
+    protocol: ws
+channels:
+  Measurements:
+    address: /ws/registry/measurements
+    description: Read → Table or Append → Appended / Refused. Append writes immediately.
+    messages:
+      Read:
+        $ref: '#/components/messages/Read'
+      Append:
+        $ref: '#/components/messages/Append'
+      Table:
+        $ref: '#/components/messages/Table'
+      Appended:
+        $ref: '#/components/messages/Appended'
+      Refused:
+        $ref: '#/components/messages/Refused'
+    bindings:
+      ws:
+        method: GET
+        query:
+          type: object
+          properties:
+            token:
+              type: string
+              description: URL-encoded access JWT. Redact the entire query string from logs.
+          required:
+          - token
+        bindingVersion: 0.1.0
+  Analysis:
+    address: /ws/analysis/analysis
+    description: Analyze → zero or more SampleResult frames → Finished. Collect every result.
+    messages:
+      Analyze:
+        $ref: '#/components/messages/Analyze'
+      SampleResult:
+        $ref: '#/components/messages/SampleResult'
+      Finished:
+        $ref: '#/components/messages/Finished'
+    bindings:
+      ws:
+        method: GET
+        query:
+          type: object
+          properties:
+            token:
+              type: string
+              description: URL-encoded access JWT. Redact the entire query string from logs.
+          required:
+          - token
+        bindingVersion: 0.1.0
+  Plots:
+    address: /ws/plot/plot
+    description: Plot → zero or more PlotProgress frames → Figure.
+    messages:
+      Plot:
+        $ref: '#/components/messages/Plot'
+      PlotProgress:
+        $ref: '#/components/messages/PlotProgress'
+      Figure:
+        $ref: '#/components/messages/Figure'
+    bindings:
+      ws:
+        method: GET
+        query:
+          type: object
+          properties:
+            token:
+              type: string
+              description: URL-encoded access JWT. Redact the entire query string from logs.
+          required:
+          - token
+        bindingVersion: 0.1.0
+  Upload:
+    address: /ws/registry/upload
+    description: Begin → Ready → File → Names → Metadata → zero or more UploadProgress → Done. Map names to IDs
+      in order. UploadError can interrupt. Ready means the assay exists.
+    messages:
+      Begin:
+        $ref: '#/components/messages/Begin'
+      File:
+        $ref: '#/components/messages/File'
+      Metadata:
+        $ref: '#/components/messages/Metadata'
+      Ready:
+        $ref: '#/components/messages/Ready'
+      Names:
+        $ref: '#/components/messages/Names'
+      UploadProgress:
+        $ref: '#/components/messages/UploadProgress'
+      Done:
+        $ref: '#/components/messages/Done'
+      UploadError:
+        $ref: '#/components/messages/UploadError'
+    bindings:
+      ws:
+        method: GET
+        query:
+          type: object
+          properties:
+            token:
+              type: string
+              description: URL-encoded access JWT. Redact the entire query string from logs.
+          required:
+          - token
+        bindingVersion: 0.1.0
+operations:
+  sendMeasurements:
+    action: send
+    channel:
+      $ref: '#/channels/Measurements'
+    messages:
+    - $ref: '#/channels/Measurements/messages/Read'
+    - $ref: '#/channels/Measurements/messages/Append'
+  receiveMeasurements:
+    action: receive
+    channel:
+      $ref: '#/channels/Measurements'
+    messages:
+    - $ref: '#/channels/Measurements/messages/Table'
+    - $ref: '#/channels/Measurements/messages/Appended'
+    - $ref: '#/channels/Measurements/messages/Refused'
+  sendAnalysis:
+    action: send
+    channel:
+      $ref: '#/channels/Analysis'
+    messages:
+    - $ref: '#/channels/Analysis/messages/Analyze'
+  receiveAnalysis:
+    action: receive
+    channel:
+      $ref: '#/channels/Analysis'
+    messages:
+    - $ref: '#/channels/Analysis/messages/SampleResult'
+    - $ref: '#/channels/Analysis/messages/Finished'
+  sendPlots:
+    action: send
+    channel:
+      $ref: '#/channels/Plots'
+    messages:
+    - $ref: '#/channels/Plots/messages/Plot'
+  receivePlots:
+    action: receive
+    channel:
+      $ref: '#/channels/Plots'
+    messages:
+    - $ref: '#/channels/Plots/messages/PlotProgress'
+    - $ref: '#/channels/Plots/messages/Figure'
+  sendUpload:
+    action: send
+    channel:
+      $ref: '#/channels/Upload'
+    messages:
+    - $ref: '#/channels/Upload/messages/Begin'
+    - $ref: '#/channels/Upload/messages/File'
+    - $ref: '#/channels/Upload/messages/Metadata'
+  receiveUpload:
+    action: receive
+    channel:
+      $ref: '#/channels/Upload'
+    messages:
+    - $ref: '#/channels/Upload/messages/Ready'
+    - $ref: '#/channels/Upload/messages/Names'
+    - $ref: '#/channels/Upload/messages/UploadProgress'
+    - $ref: '#/channels/Upload/messages/Done'
+    - $ref: '#/channels/Upload/messages/UploadError'
+components:
+  messages:
+    Read:
+      name: Read
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: measurements
+          parameters:
+            $ref: '#/components/schemas/Query'
+        required:
+        - type
+        - parameters
+        additionalProperties: false
+      examples:
+      - payload:
+          type: measurements
+          parameters:
+            sample:
+            - 30
+            signal:
+            - 5
+    Table:
+      name: Table
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: measurements
+          data:
+            type: string
+            description: 'JSON text mapping column names to {row-index string: value}. Join by row key. Sample and
+              Signal_id are numeric IDs. Signal, Study, Assay, Vector, Media and Strain are labels. Time is in hours.'
+        required:
+        - type
+        - data
+        additionalProperties: false
+    Append:
+      name: Append
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: upload
+          parameters:
+            type: object
+            properties:
+              sample:
+                type: array
+                items:
+                  type: integer
+                minItems: 1
+                maxItems: 1
+              signal:
+                type: array
+                items:
+                  type: integer
+                minItems: 1
+                maxItems: 1
+            required:
+            - sample
+            - signal
+            additionalProperties: false
+          data:
+            type: string
+            description: Stringified table with Time and Measurement columns.
+            examples:
+            - '{"Time":{"0":0,"1":1},"Measurement":{"0":2,"1":3}}'
+        required:
+        - type
+        - parameters
+        - data
+        additionalProperties: false
+      examples:
+      - payload:
+          type: upload
+          parameters:
+            sample:
+            - 30
+            signal:
+            - 5
+          data: '[{"Time":0,"Measurement":20},{"Time":1,"Measurement":40}]'
+    Appended:
+      name: Appended
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: upload
+          data:
+            type: string
+            const: success
+        required:
+        - type
+        - data
+        additionalProperties: false
+    Refused:
+      name: Refused
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: upload
+          data:
+            type: string
+            const: error
+          error:
+            type: string
+        required:
+        - type
+        - data
+        - error
+        additionalProperties: false
+    Analyze:
+      name: Analyze
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: analysis
+          parameters:
+            $ref: '#/components/schemas/AnalysisQuery'
+        required:
+        - type
+        - parameters
+        additionalProperties: false
+      examples:
+      - payload:
+          type: analysis
+          parameters:
+            sample:
+            - 30
+            signal:
+            - 5
+            analysis:
+              type: Mean Expression
+              biomass_signal: 6
+    SampleResult:
+      name: SampleResult
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: progress_update
+          progress:
+            type: integer
+            minimum: 0
+            maximum: 100
+          data:
+            type: string
+            description: 'JSON text mapping column names to {row-index string: value}. Join by row key. Sample and
+              Signal_id are numeric IDs. Signal, Study, Assay, Vector, Media and Strain are labels. Time is in hours.'
+        required:
+        - type
+        - progress
+        - data
+        additionalProperties: false
+    Finished:
+      name: Finished
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: finished
+        required:
+        - type
+        additionalProperties: false
+    Plot:
+      name: Plot
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: plot
+          parameters:
+            $ref: '#/components/schemas/PlotQuery'
+        required:
+        - type
+        - parameters
+        additionalProperties: false
+      examples:
+      - payload:
+          type: plot
+          parameters:
+            study:
+            - 12
+            plotOptions:
+              subplots: Signal
+              markers: Plasmid
+              normalize: None
+              plot: Mean +/- std
+    PlotProgress:
+      name: PlotProgress
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: progress_update
+          data:
+            type: object
+            properties:
+              progress:
+                type: integer
+                minimum: 0
+                maximum: 100
+            required:
+            - progress
+            additionalProperties: false
+        required:
+        - type
+        - data
+        additionalProperties: false
+    Figure:
+      name: Figure
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: plot_data
+          data:
+            type: object
+            properties:
+              figure:
+                type: string
+                description: JSON text of a Plotly figure or an empty string when no data matched.
+            required:
+            - figure
+            additionalProperties: false
+        required:
+        - type
+        - data
+        additionalProperties: false
+    Begin:
+      name: Begin
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: init_upload
+          data:
+            type: object
+            properties:
+              study:
+                type: integer
+              name:
+                type: string
+              description:
+                type: string
+              temperature:
+                type: number
+              machine:
+                type: string
+                enum:
+                - FluoPi
+                - BMG
+                - HTX Synergy
+            required:
+            - study
+            - name
+            - description
+            - temperature
+            - machine
+            additionalProperties: false
+        required:
+        - type
+        - data
+        additionalProperties: false
+      examples:
+      - payload:
+          type: init_upload
+          data:
+            study: 12
+            name: Plate B
+            description: Demo
+            temperature: 30
+            machine: FluoPi
+    Ready:
+      name: Ready
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: ready_for_file
+          data:
+            type: object
+            properties:
+              assay_id:
+                type: integer
+            required:
+            - assay_id
+            additionalProperties: false
+        required:
+        - type
+        - data
+        additionalProperties: false
+    File:
+      name: File
+      description: One binary frame containing raw XLSX bytes or UTF-8 JSON matching components.schemas.FluoPi.
+        No envelope or base64.
+      contentType: application/octet-stream
+      payload:
+        type: string
+        format: binary
+    Names:
+      name: Names
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: input_requests
+          data:
+            type: object
+            properties:
+              dna:
+                type: array
+                items:
+                  type: string
+              chemical:
+                type: array
+                items:
+                  type: string
+              signal:
+                type: array
+                items:
+                  type: string
+            required:
+            - dna
+            - chemical
+            - signal
+            additionalProperties: false
+        required:
+        - type
+        - data
+        additionalProperties: false
+      examples:
+      - payload:
+          type: input_requests
+          data:
+            dna:
+            - Insert
+            chemical: []
+            signal:
+            - GFP
+    Metadata:
+      name: Metadata
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: metadata
+          data:
+            $ref: '#/components/schemas/Mapping'
+        required:
+        - type
+        - data
+        additionalProperties: false
+      examples:
+      - payload:
+          type: metadata
+          data:
+            dna:
+            - 10
+            chemical: []
+            signal:
+            - 5
+    UploadProgress:
+      name: UploadProgress
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: progress
+          data:
+            type: number
+            minimum: 0
+            maximum: 1
+        required:
+        - type
+        - data
+        additionalProperties: false
+    Done:
+      name: Done
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: creation_done
+        required:
+        - type
+        additionalProperties: false
+    UploadError:
+      name: UploadError
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: error
+          data:
+            type: string
+        required:
+        - type
+        - data
+        additionalProperties: false
+  schemas:
+    Query:
+      type: object
+      properties:
+        study:
+          type: array
+          items:
+            type: integer
+        assay:
+          type: array
+          items:
+            type: integer
+        sample:
+          type: array
+          items:
+            type: integer
+        vector:
+          type: array
+          items:
+            type: integer
+        strain:
+          type: array
+          items:
+            type: integer
+        media:
+          type: array
+          items:
+            type: integer
+        signal:
+          type: array
+          items:
+            type: integer
+      additionalProperties: false
+      anyOf:
+      - required:
+        - study
+        properties:
+          study:
+            minItems: 1
+      - required:
+        - assay
+        properties:
+          assay:
+            minItems: 1
+      - required:
+        - sample
+        properties:
+          sample:
+            minItems: 1
+      - required:
+        - vector
+        properties:
+          vector:
+            minItems: 1
+      - required:
+        - strain
+        properties:
+          strain:
+            minItems: 1
+      - required:
+        - media
+        properties:
+          media:
+            minItems: 1
+      description: At least one nonempty sample selector. OR within each list, AND across lists. Empty signal selects
+        all.
+    Analysis:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+          - Velocity
+          - Mean Velocity
+          - Max Velocity
+          - Mean Expression
+          - Max Expression
+          - Alpha
+          - Rho
+          - Expression Rate (direct)
+          - Expression Rate (indirect)
+          - Expression Rate (inverse)
+          - Induction Curve
+          - Heatmap
+          - Kymograph
+          - Background Correct
+        biomass_signal:
+          type: integer
+          description: ID of the biomass channel
+        ref_signal:
+          type: integer
+          description: ID of the reference channel, included in the selected signals
+        bg_correction:
+          type: number
+          default: 0
+        min_biomass:
+          type: number
+          default: 0
+        ndt:
+          type: number
+          default: 2
+          description: Number of doubling times after peak growth
+        remove_data:
+          type: boolean
+          default: false
+        smoothing_type:
+          type: string
+          enum:
+          - savgol
+        pre_smoothing:
+          type: integer
+          minimum: 3
+          default: 21
+        post_smoothing:
+          type: integer
+          minimum: 0
+          default: 21
+        degr:
+          type: number
+          default: 0
+          description: Reporter degradation rate per hour
+        eps_L:
+          type: number
+          default: 1.0e-07
+        eps:
+          type: number
+          default: 0.01
+        n_gaussians:
+          type: integer
+          default: 20
+        analyte:
+          type: integer
+          description: Chemical ID for induction or kymograph
+        analyte1:
+          type: integer
+          description: First heatmap chemical ID
+        analyte2:
+          type: integer
+          description: Second, distinct heatmap chemical ID
+        function:
+          type: string
+          enum:
+          - Mean Expression
+          - Max Expression
+          - Alpha
+          - Rho
+          - Expression Rate (direct)
+          - Expression Rate (indirect)
+      required:
+      - type
+      additionalProperties: false
+      allOf:
+      - if:
+          properties:
+            type:
+              type: string
+              enum:
+              - Expression Rate (direct)
+              - Expression Rate (indirect)
+              - Expression Rate (inverse)
+              - Rho
+              - Alpha
+              - Kymograph
+        then:
+          required:
+          - biomass_signal
+      - if:
+          anyOf:
+          - properties:
+              type:
+                type: string
+                const: Rho
+            required:
+            - type
+          - properties:
+              function:
+                type: string
+                const: Rho
+            required:
+            - function
+        then:
+          required:
+          - ref_signal
+          - biomass_signal
+      - if:
+          properties:
+            type:
+              type: string
+              const: Induction Curve
+        then:
+          required:
+          - function
+          - analyte
+          properties:
+            function:
+              type: string
+              enum:
+              - Mean Expression
+              - Max Expression
+              - Alpha
+              - Rho
+      - if:
+          properties:
+            type:
+              type: string
+              const: Heatmap
+        then:
+          required:
+          - function
+          - analyte1
+          - analyte2
+          properties:
+            function:
+              type: string
+              enum:
+              - Mean Expression
+              - Max Expression
+              - Alpha
+              - Rho
+      - if:
+          properties:
+            type:
+              type: string
+              const: Kymograph
+        then:
+          required:
+          - function
+          - analyte
+          properties:
+            function:
+              type: string
+              enum:
+              - Expression Rate (direct)
+              - Expression Rate (indirect)
+      - if:
+          required:
+          - function
+        then:
+          properties:
+            type:
+              type: string
+              enum:
+              - Induction Curve
+              - Heatmap
+              - Kymograph
+      - if:
+          properties:
+            function:
+              enum:
+              - Alpha
+              - Rho
+          required:
+          - function
+        then:
+          required:
+          - biomass_signal
+      description: See index.html.md for controls, result columns and time requirements. Use odd Savitzky-Golay
+        windows below the available point count.
+    PlotAnalysis:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+          - Velocity
+          - Mean Velocity
+          - Max Velocity
+          - Mean Expression
+          - Max Expression
+          - Alpha
+          - Rho
+          - Expression Rate (direct)
+          - Expression Rate (indirect)
+          - Expression Rate (inverse)
+          - Induction Curve
+          - Heatmap
+          - Kymograph
+        biomass_signal:
+          type: integer
+          description: ID of the biomass channel
+        ref_signal:
+          type: integer
+          description: ID of the reference channel, included in the selected signals
+        bg_correction:
+          type: number
+          default: 0
+        min_biomass:
+          type: number
+          default: 0
+        ndt:
+          type: number
+          default: 2
+          description: Number of doubling times after peak growth
+        remove_data:
+          type: boolean
+          default: false
+        smoothing_type:
+          type: string
+          enum:
+          - savgol
+        pre_smoothing:
+          type: integer
+          minimum: 3
+          default: 21
+        post_smoothing:
+          type: integer
+          minimum: 0
+          default: 21
+        degr:
+          type: number
+          default: 0
+          description: Reporter degradation rate per hour
+        eps_L:
+          type: number
+          default: 1.0e-07
+        eps:
+          type: number
+          default: 0.01
+        n_gaussians:
+          type: integer
+          default: 20
+        analyte:
+          type: integer
+          description: Chemical ID for induction or kymograph
+        analyte1:
+          type: integer
+          description: First heatmap chemical ID
+        analyte2:
+          type: integer
+          description: Second, distinct heatmap chemical ID
+        function:
+          type: string
+          enum:
+          - Mean Expression
+          - Max Expression
+          - Alpha
+          - Rho
+          - Expression Rate (direct)
+          - Expression Rate (indirect)
+      required:
+      - type
+      additionalProperties: false
+      allOf:
+      - if:
+          properties:
+            type:
+              type: string
+              enum:
+              - Expression Rate (direct)
+              - Expression Rate (indirect)
+              - Expression Rate (inverse)
+              - Rho
+              - Alpha
+              - Kymograph
+        then:
+          required:
+          - biomass_signal
+      - if:
+          anyOf:
+          - properties:
+              type:
+                type: string
+                const: Rho
+            required:
+            - type
+          - properties:
+              function:
+                type: string
+                const: Rho
+            required:
+            - function
+        then:
+          required:
+          - ref_signal
+          - biomass_signal
+      - if:
+          properties:
+            type:
+              type: string
+              const: Induction Curve
+        then:
+          required:
+          - function
+          - analyte
+          properties:
+            function:
+              type: string
+              enum:
+              - Mean Expression
+              - Max Expression
+              - Alpha
+              - Rho
+      - if:
+          properties:
+            type:
+              type: string
+              const: Heatmap
+        then:
+          required:
+          - function
+          - analyte1
+          - analyte2
+          properties:
+            function:
+              type: string
+              enum:
+              - Mean Expression
+              - Max Expression
+              - Alpha
+              - Rho
+      - if:
+          properties:
+            type:
+              type: string
+              const: Kymograph
+        then:
+          required:
+          - function
+          - analyte
+          properties:
+            function:
+              type: string
+              enum:
+              - Expression Rate (direct)
+              - Expression Rate (indirect)
+      - if:
+          required:
+          - function
+        then:
+          properties:
+            type:
+              type: string
+              enum:
+              - Induction Curve
+              - Heatmap
+              - Kymograph
+      - if:
+          properties:
+            function:
+              enum:
+              - Alpha
+              - Rho
+          required:
+          - function
+        then:
+          required:
+          - biomass_signal
+      description: See index.html.md for controls, result columns and time requirements. Use odd Savitzky-Golay
+        windows below the available point count.
+    AnalysisQuery:
+      type: object
+      properties:
+        study:
+          type: array
+          items:
+            type: integer
+        assay:
+          type: array
+          items:
+            type: integer
+        sample:
+          type: array
+          items:
+            type: integer
+        vector:
+          type: array
+          items:
+            type: integer
+        strain:
+          type: array
+          items:
+            type: integer
+        media:
+          type: array
+          items:
+            type: integer
+        signal:
+          type: array
+          items:
+            type: integer
+        analysis:
+          $ref: '#/components/schemas/Analysis'
+      required:
+      - analysis
+      additionalProperties: false
+      anyOf:
+      - required:
+        - study
+        properties:
+          study:
+            minItems: 1
+      - required:
+        - assay
+        properties:
+          assay:
+            minItems: 1
+      - required:
+        - sample
+        properties:
+          sample:
+            minItems: 1
+      - required:
+        - vector
+        properties:
+          vector:
+            minItems: 1
+      - required:
+        - strain
+        properties:
+          strain:
+            minItems: 1
+      - required:
+        - media
+        properties:
+          media:
+            minItems: 1
+      description: At least one nonempty sample selector. OR within each list, AND across lists. Empty signal selects
+        all.
+    PlotQuery:
+      type: object
+      properties:
+        study:
+          type: array
+          items:
+            type: integer
+        assay:
+          type: array
+          items:
+            type: integer
+        sample:
+          type: array
+          items:
+            type: integer
+        vector:
+          type: array
+          items:
+            type: integer
+        strain:
+          type: array
+          items:
+            type: integer
+        media:
+          type: array
+          items:
+            type: integer
+        signal:
+          type: array
+          items:
+            type: integer
+        analysis:
+          $ref: '#/components/schemas/PlotAnalysis'
+        plotOptions:
+          $ref: '#/components/schemas/PlotOptions'
+      required:
+      - plotOptions
+      additionalProperties: false
+      anyOf:
+      - required:
+        - study
+        properties:
+          study:
+            minItems: 1
+      - required:
+        - assay
+        properties:
+          assay:
+            minItems: 1
+      - required:
+        - sample
+        properties:
+          sample:
+            minItems: 1
+      - required:
+        - vector
+        properties:
+          vector:
+            minItems: 1
+      - required:
+        - strain
+        properties:
+          strain:
+            minItems: 1
+      - required:
+        - media
+        properties:
+          media:
+            minItems: 1
+      description: At least one nonempty sample selector. OR within each list, AND across lists. Empty signal selects
+        all.
+    PlotOptions:
+      type: object
+      properties:
+        normalize:
+          type: string
+          enum:
+          - None
+          - Temporal Mean
+          - Min/Max
+          - Mean/std
+        subplots:
+          type: string
+          enum:
+          - Study
+          - Assay
+          - Plasmid
+          - Vector
+          - Chassis
+          - Strain
+          - Media
+          - Supplement
+          - Signal
+        markers:
+          type: string
+          enum:
+          - Study
+          - Assay
+          - Plasmid
+          - Vector
+          - Chassis
+          - Strain
+          - Media
+          - Supplement
+          - Signal
+        plot:
+          type: string
+          enum:
+          - Mean
+          - Mean +/- std
+          - All data points
+      required:
+      - normalize
+      - subplots
+      - markers
+      - plot
+      additionalProperties: false
+    Mapping:
+      type: object
+      properties:
+        dna:
+          type: array
+          items:
+            type: integer
+        chemical:
+          type: array
+          items:
+            type: integer
+        signal:
+          type: array
+          items:
+            type: integer
+      required:
+      - dna
+      - chemical
+      - signal
+      additionalProperties: false
+    FluoPi:
+      type: object
+      properties:
+        Times:
+          type: array
+          items:
+            type: number
+        Selected colonies:
+          type: array
+          items:
+            type: integer
+        media:
+          type: array
+          items:
+            type: string
+        strain:
+          type: array
+          items:
+            type: string
+        pos:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: integer
+            minItems: 2
+            maxItems: 2
+        dnas:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        Radius:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: number
+        Fluorescence Intensity:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: array
+              items:
+                type: number
+      required:
+      - Times
+      - Selected colonies
+      - media
+      - strain
+      - pos
+      - dnas
+      - Radius
+      - Fluorescence Intensity
+      examples:
+      - Times:
+        - 0
+        - 1
+        - 2
+        - 3
+        Selected colonies:
+        - 1
+        dnas:
+          '1':
+          - Insert
+        Radius:
+          '1':
+          - 1
+          - 2
+          - 3
+          - 4
+        pos:
+          '1':
+          - 1
+          - 1
+        Fluorescence Intensity:
+          GFP:
+            '1':
+            - 9
+            - 8
+            - 7
+            - 6
+        media:
+        - Medium A
+        strain:
+        - Example strain

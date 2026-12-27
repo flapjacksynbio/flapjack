@@ -1,47 +1,29 @@
 import React from 'react'
 import PropTypes from 'prop-types'
-import { Select, Form, Input } from 'antd'
+import { Select, Form } from 'antd'
 import { baseAnalysisOptions } from './analysisOptions'
 import { renderItem } from './AnalysisSelection'
 
 /** Field for selecting analysis functions
  * @param {object} props
  * @param {object} props.formInstance Analysis form instance
- * @param {{label: string, value: any}[]} props.options Array of function options. Label must match any entry in baseAnalisysOptions
+ * @param {{label: string, value: any}[]} props.options Array of function options. Values match keys in baseAnalysisOptions
  * @param {string} props.label Field label
  * @param {string} props.name Field name
  * @param {object[]} props.rules Antd field rules array
  */
 const FunctionSelection = ({ formInstance, options, label, name, rules }) => {
-  const [selectedFunction, setSelectedFunction] = React.useState(undefined)
-
-  const updateSelected = async (newValue) => {
-    setSelectedFunction(newValue)
-    formInstance.setFieldsValue({ [name]: newValue })
-  }
+  const selectedFunction = Form.useWatch(name, formInstance)
+  const fields = baseAnalysisOptions[selectedFunction] || []
 
   return (
     <>
-      <Form.Item label={label}>
-        <Form.Item name={name} rules={rules} noStyle>
-          <Input type="hidden" style={{ display: 'none' }} />
-        </Form.Item>
-        <div>
-          <Select
-            labelInValue
-            options={options}
-            placeholder="Select Function..."
-            value={selectedFunction}
-            onChange={updateSelected}
-            style={{ marginBottom: 10, width: '100%' }}
-          />
-        </div>
+      <Form.Item name={name} label={label} rules={rules}>
+        <Select options={options} placeholder="Select Function..." />
       </Form.Item>
-      {selectedFunction &&
-        baseAnalysisOptions[selectedFunction.label] &&
-        baseAnalysisOptions[selectedFunction.label].map((fieldProps, i) =>
-          renderItem(fieldProps, i, formInstance),
-        )}
+      <React.Fragment key={selectedFunction}>
+        {fields.map((fieldProps, i) => renderItem(fieldProps, i, formInstance))}
+      </React.Fragment>
     </>
   )
 }

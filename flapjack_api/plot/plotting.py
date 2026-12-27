@@ -402,14 +402,12 @@ def make_timeseries_traces(
         st = np.arange(df['Time'].min(), df['Time'].max(), 0.1)
         vals = []
         for id,samp_data in grouped_samp:
-            samp_data = samp_data.sort_values('Time')
             t = samp_data['Time'].values
             val = samp_data[ycolumn].values
             sval = wf.curves.Curve(x=t, y=val)
             vals.append(sval(st))
         vals = np.array(vals)
         meanval = np.nanmean(vals, axis=0)
-        stdval = np.nanstd(vals, axis=0)
 
         scatter1 = go.Scatter(x=st, y=meanval, 
                                 mode='lines',
@@ -421,6 +419,7 @@ def make_timeseries_traces(
         fig.add_trace(scatter1, row=row, col=col)
 
         if std:
+            stdval = np.nanstd(vals, axis=0)
             x = np.append(st, st[::-1])
             ylower = (meanval-stdval)[::-1]
             yupper = (meanval+stdval)

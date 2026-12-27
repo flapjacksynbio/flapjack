@@ -37,7 +37,7 @@ def fetch_measurements(params, signals, user):
     Scoped to studies the user may read. Returns None when nothing matches.
     """
     s = get_samples(params, user)
-    if s.count() == 0:
+    if not s:
         return None
     return get_measurements(s, signals)
 
@@ -55,6 +55,8 @@ def analyze_sample(analysis, group):
 
 
 class PlotConsumer(AsyncWebsocketConsumer):
+    """Collect sample results into a single Plotly figure for the viewer."""
+
     async def connect(self):
         self.user = self.scope["user"]
         await self.accept()
@@ -82,7 +84,6 @@ class PlotConsumer(AsyncWebsocketConsumer):
         if n_measurements == 0:
             return None
 
-        traces = []
         colors = {}
         colidx = 0
         subplot_index = 0
@@ -94,8 +95,15 @@ class PlotConsumer(AsyncWebsocketConsumer):
                 f'Unknown group-by field {e.args[0]!r}. '
                 f'Valid values: {", ".join(sorted(group_fields))}.'
             )
-        grouped = df.groupby(groupby1)     
-        n_subplots = len(grouped)
+        # pandas groupby otherwise drops wells with missing metadata.
+        df = df.fillna({groupby1: "(missing)", groupby2: "(missing)"})
+        grouped = df.groupby(groupby1)
+        # A mean curve interpolates each sample separately. Keep distinct
+        # signals out of the same interpolation even when grouped by metadata.
+        split_signals = (plot_type == 'timeseries' and mean
+                         and 'Signal' not in (groupby1, groupby2)
+                         and df['Signal_id'].nunique() > 1)
+        marker_fields = [groupby2, 'Signal_id'] if split_signals else groupby2
         ncolors = len(plotting.palette)
         progress = 0
 
@@ -116,7 +124,9 @@ class PlotConsumer(AsyncWebsocketConsumer):
         # Add traces to subplots
         print('make_subplots took %g'%(end-start), flush=True)
         for name1,g1 in grouped:
-            for name2,g2 in g1.groupby(groupby2):
+            for name2, g2 in g1.groupby(marker_fields):
+                if split_signals:
+                    name2 = f"{name2[0]} / {g2['Signal'].iloc[0]} ({name2[1]})"
                 # Choose color and whether to show in legend
                 if name2 not in colors:
                     colors[name2] = plotting.palette[colidx%ncolors]
@@ -234,8 +244,10 @@ class PlotConsumer(AsyncWebsocketConsumer):
         return fig
 
     async def run_analysis(self, df, analysis):
+        """Reserve the first half of progress for analysis and the rest for plotting."""
         if len(df)==0:
             return df
+        await database_sync_to_async(analysis.load_sample_context)(df)
         grouped = df.groupby('Sample')
         result_dfs = []
         n_samples = len(grouped)
@@ -257,7 +269,7 @@ class PlotConsumer(AsyncWebsocketConsumer):
         plot_options = params['plotOptions']
         signals = params.get('signal')
         df = await fetch_measurements(params, signals, self.user)
-        if df is not None:
+        if df is not None and not df.empty:
             # Default axis labels for raw measurements
             xlabel, ylabel = 'Time (h)', 'Measurement (AU)'
             xcolumn, ycolumn = 'Time', 'Measurement'
@@ -293,7 +305,7 @@ class PlotConsumer(AsyncWebsocketConsumer):
 
             # Normalize the data if required
             normalize = plot_options['normalize']
-            if normalize and normalize!='None':
+            if not df.empty and normalize and normalize!='None':
                 print('normalizing', flush=True)
                 print('normalize', normalize, flush=True)
                 df = normalize_data(df, normalize, ycolumn)
@@ -329,7 +341,8 @@ class PlotConsumer(AsyncWebsocketConsumer):
         else:
             print('No samples found for query params', flush=True)
             fig_json = ''
-        # Send back traces to plot
+        # The client parses the envelope first and the figure string second.
+        # An empty string tells the viewer to display its no-data state.
         await self.send(text_data=json.dumps({
             'type': 'plot_data',
             'data': {

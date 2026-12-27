@@ -7,8 +7,8 @@ from rest_framework import decorators, permissions, response, status
 def api_info(request):
     """Advertise this backend's canonical base URLs.
 
-    Lets a deployed frontend discover which backend it is bound to rather than
-    relying only on build-time environment variables.
+    Clients can discover both roots from a trusted HTTP endpoint. The bundled
+    React client reads the equivalent build-time environment variables.
 
     The HTTP base includes the trailing /api/ and the websocket base the
     trailing /ws/, so both can be used directly as REACT_APP_HTTP_API and

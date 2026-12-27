@@ -35,6 +35,12 @@ logger = logging.getLogger(__name__)
 
 
 class MeasurementsConsumer(AsyncWebsocketConsumer):
+    """Read a filtered table or append observations to one existing sample.
+
+    The inner table is a JSON string in both directions. Instrument files
+    have a separate binary protocol in UploadConsumer.
+    """
+
     async def connect(self):
         # Both branches of receive() scope to this.
         self.user = self.scope["user"]
@@ -81,7 +87,13 @@ class MeasurementsConsumer(AsyncWebsocketConsumer):
             self.channel_name
         )
         
-class UploadConsumer(AsyncWebsocketConsumer): 
+class UploadConsumer(AsyncWebsocketConsumer):
+    """Import one assay per connection. See docs/api/index.html.md for frames.
+
+    init_upload persists the assay, a binary frame supplies the file, then
+    metadata maps labels to IDs in the order sent in input_requests.
+    """
+
     def __init__(self, scope, **kwargs):
         super(UploadConsumer, self).__init__(scope, **kwargs)
         # for most attrs is not necessary to declared them, it is  
@@ -120,7 +132,7 @@ class UploadConsumer(AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def _signal_names_by_id(self, signal_ids):
-        """Resolve the user's chosen signal ids to their names in one query."""
+        """Map each chosen signal ID to its registry name."""
         return {s_id: Signal.objects.get(id=s_id).name for s_id in signal_ids}
 
     async def connect(self):
@@ -131,7 +143,6 @@ class UploadConsumer(AsyncWebsocketConsumer):
             self.channel_name
         )
 
-    # TO DO: setup message receiving and disconnection
     async def initialize_upload(self, data):
         self.machine = data['machine']
 
@@ -271,7 +282,6 @@ class UploadConsumer(AsyncWebsocketConsumer):
             col_dnas = data['dnas']
             # selected colonies when creating .json file with FluoPi's package
             sel_cols = data['Selected colonies']
-            # used for?
             cols_in_assay = len(sel_cols)
             col_per_assay = len(sel_cols)
             # radius in time for each colony
@@ -350,7 +360,7 @@ class UploadConsumer(AsyncWebsocketConsumer):
                 'The upload failed. Please check the file and try again.')
         
 
-    async def websocket_disconnect(self, message):
+    async def disconnect(self, code):
         await self.channel_layer.group_discard(
             "upload",
             self.channel_name
@@ -417,8 +427,7 @@ class UploadConsumer(AsyncWebsocketConsumer):
 
 
             # Vector
-            # TO DO: this is assuming the user uses as Dna name the same name
-            # that is in the excel
+            # dna_map translates workbook labels to the selected registry IDs.
             
             # dna in this well (meta_dict.loc[meta_dnas][well])
             well_dnas = meta_dict.loc[meta_dnas][well]
@@ -433,7 +442,7 @@ class UploadConsumer(AsyncWebsocketConsumer):
                     vector_dna_ids.sort()
                     vectors_dna_ids.append(vector_dna_ids)
                 
-                # if colony dnas already exist in a vector, we assign that object
+                # Reuse a visible vector with the same collection of DNA IDs.
                 if well_dna_ids in vectors_dna_ids:
                     idx = vectors_dna_ids.index(well_dna_ids)
                     vector_id = vector_ids[idx]

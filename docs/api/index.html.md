@@ -1,1114 +1,283 @@
----
-title: API Reference
+# Flapjack API guide
 
-language_tabs: # must be one of https://git.io/vQNgJ
-  - shell
-  - python
-#  - javascript
+Use HTTP to authenticate, find IDs and edit the registry. Use WebSockets for bulk observations, instrument files, analysis and Plotly figures. All examples use the current Django routes. Examples with numeric IDs assume those records already exist. Discover IDs on the target instance before writing.
 
-toc_footers:
-  - <a href='https://geneticlogiclab.org/'>Maintained by Genetic Logic Lab</a>
-  - <a href='https://github.com/slatedocs/slate'>Documentation Powered by Slate</a>
+| For | Start here |
+| --- | --- |
+| HTTP clients and code generators | [OpenAPI 3.0](openapi.yaml) |
+| Streaming clients and agents | [AsyncAPI 3.0](asyncapi.yaml), written from the **client** perspective |
+| Working Python calls | [pyFlapjack](https://github.com/flapjacksynbio/pyflapjack), Python 3.9+ |
+| Failed requests or incomplete writes | [Errors and recovery](_errors.md) |
+| Implementation and tests | [Code map](../code-map.md) |
 
-includes:
-  - errors
+## Connect
 
-search: true
+Run the [local Docker stack](../../LOCAL_DOCKER.md) or ask the operator for the public API URL. With the default local ports, try these read-only requests.
 
-code_clipboard: true
----
+```sh
+curl -fsS http://localhost:8000/api/info/
+curl -fsS 'http://localhost:8000/api/study/?limit=5'
+```
 
-# Documentation status
+`GET /api/info/` returns `name`, `version`, `http_api` and `ws_api`. Check the returned hosts against the intended deployment before sending credentials. The default bases are `http://localhost:8000/api/` and `ws://localhost:8000/ws/`. Use HTTPS and WSS remotely. Append relative paths below exactly once. HTTP routes end in a slash. WebSocket routes do not.
 
-This reference was written between August and November 2021 against the API of
-that time. It was adopted into this project on 2026-07-13 from the retired
-`flapjack_api` repository, where it lived unpublished on the `page` branch.
+### Python quick start
 
-Verified on adoption:
+Use **pyFlapjack** (import name `flapjack`). The examples use the updated client checkout.
+Starting at the Flapjack repository root with the client in `../pyflapjack`, install it
+in a separate environment from the Django server. Use a shell or secret manager to set
+`FLAPJACK_USERNAME` and `FLAPJACK_PASSWORD`. The username may be an email. Alternatively
+supply `FLAPJACK_ACCESS_TOKEN` and optionally `FLAPJACK_REFRESH_TOKEN`.
 
-- The authentication endpoints (`register`, `log_in`, `refresh`) match the
-  current routes in `accounts/urls.py`.
-- The documented model endpoints match the router registrations in
-  `registry/urls.py`.
-- The websocket paths match the current routing. The four live sockets are
-  `ws/registry/upload`, `ws/registry/measurements`, `ws/plot/plot`, and
-  `ws/analysis/analysis`.
+```sh
+python3 -m venv /tmp/flapjack-client
+. /tmp/flapjack-client/bin/activate
+python -m pip install -e ../pyflapjack
+export FLAPJACK_HTTP_API=http://localhost:8000/api/
+export FLAPJACK_WS_API=ws://localhost:8000/ws/
+```
 
-Known gaps, not yet written:
-
-- `GET /api/info/` and `GET /api/auth/user_info/` were added on 2026-07-13 and
-  are documented under "Service endpoints" below, but the rest of the reference
-  has not been re-read line by line against current request and response
-  payloads.
-- The following registered endpoints have no section here: `vectorall`, `user`,
-  `assays_in_study`, `vector_in_assay`, `strain_in_assay`, `media_in_assay`,
-  and `signal_in_assay`.
-- Request and response bodies below are as of 2021 and may have drifted.
-
-Treat individual payload examples as unverified until checked against a running
-instance.
-
-# Introduction
-
-Flapjack is a data management and analysis tool for genetic circuit design. The system is implemented as a web app with a backend data registry and analysis engine accessible as a REST API. A python package is also available for easier access to the Flapjack API, in its [GitHub repository](https://github.com/flapjacksynbio/pyFlapjack).
-
-The Flapjack API is divided into two types, a RESTful API and a websocket API.
-## What is a REST API?
-
-Firstly, an API, or application programming interface, is define set of rules that define how applications or diveces can connect and communicate with each other. A way to design this applications is the RESTful API architeture, in which using HTTP request you can access to the data. 
-
-This architecture uses a define set of data types to access to a database, these sets are ``GET``, ``PUT``, ``POST`` and ``DELETE``.
-
-``GET``: Is used to retrive data.
-``PUT``: Is utilized to change the state, or to update a resourse in the database.
-``POST``: Allows us to upload data.
-``DELETE``: To delete a certain information from the repository of data.
-
-
-# Authentication
-
-Authentication is one of the endpoints of the API, this endpoint is used to register, log in and refresh the token. 
-## Register
-> To register in Flapjack, use this code:
-
+Run the Python blocks in the same session. For a read-only check, stop after this block.
 
 ```python
-import requests
+from flapjack import Flapjack
 
-url = "http://localhost:8000/api/auth/register/"
-
-payload = "{\n\t\"username\": \"JohnDoe\",\n\t\"password\": \"asd123\",\t\n\t\"password2\": \"asd123\",\n\t\"email\": \"john@doe.com\"\n}\n"
-headers = {}
-
-response = requests.request("POST", url, headers=headers, data=payload)
-
-print(response.text)
-
+api = Flapjack.from_env()
+print(api.info())
+for study in api.pages("study"):
+    print(study["id"], study["name"], study["is_owner"])
 ```
 
-```shell
-curl --location --request POST 'http://localhost:8000/api/auth/register/' \
---header 'Content-Type: application/json' \
---data-raw '{
-	"username": "JohnDoe",
-	"password": "asd123",
-    "password2": "asd123",
-    "email": "john@doe.com"
-}'
-```
-> response 
+### Authentication
 
-```json
-{
-    "refresh": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTYzNzg5NTc4MSwianRpIjoiYjk3NzQwN2RmMjEwNDUzYTg0ZjA3YjEzMTlmOTY1OGIiLCJ1c2VyX2lkIjoyfQ.eb1fFQWatJiALTPEhPV4tPtPKIf7Nc1UUjLZUJVx-iU",
-    "access": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5NjgxLCJqdGkiOiJhZWMxYTAwNDE4NDE0ZjQwYWM3ZDMzYjk5YjY0ZmE0OSIsInVzZXJfaWQiOjJ9.aaa_P8F-DaLJh61gol9HoE9cpH-RAw1f4IGIs90FuWc"
-}
-```
+Send HTTP bodies as JSON. For protected HTTP calls set `Authorization: Bearer <access>`. Use only the **access** JWT as the URL-encoded `token` query parameter on each socket. Redact query strings, headers and credentials from logs. Keep the refresh token out of socket URLs. Use a fresh connection after renewal.
 
+| Relative HTTP path | Method and body fields | Successful result |
+| --- | --- | --- |
+| `auth/register/` | POST `username, email, password, password2` | 201, access and refresh. Passwords must match. |
+| `auth/log_in/` | POST `username, password` | 200, access, refresh, username, email |
+| `auth/refresh/` | POST `refresh` without stale Authorization header | 200, new access. Keep the refresh token. |
+| `auth/user_info/` | GET | Username, email, first and last name |
+| `auth/change_username/` | POST `current_password, username` | Updated username and detail |
+| `auth/change_email/` | POST `current_password, email` | Updated email and detail |
+| `auth/change_password/` | POST `current_password, new_password, new_password2` | Replace both tokens. Prior refresh sessions are revoked. |
+| `auth/log_out/` | POST `refresh` with valid access header | Supplied refresh token blacklisted. Access remains valid until expiry. |
 
+The first three calls allow anonymous access. The remaining calls require a valid access token. pyFlapjack refreshes once on HTTP 401 or a rejected 401/403 socket handshake when a refresh token is available. Use `api.refresh()` to renew explicitly and `api.log_out()` to end the session.
 
-This API counts with the facility of a direct registry method.
-Required parameters:
+## Navigate the registry
 
-`username: JohnDoe`
+A **study** contains assays. An **assay** contains samples, usually wells or colonies. A **sample** has a row, column, optional medium and vector, a set of strains and a set of supplements. A vector groups DNA parts. A supplement pairs a chemical with a concentration in mol/L. A **measurement** is one value at one time for a sample and signal. Use hours for time and °C for assay temperature. The UI calls vectors *plasmids* and strains *chassis*.
 
-`password: asd123`
+For ordinary resources, GET the collection or `resource/{id}/`. POST to the collection to create (201). PATCH the detail to change fields (200), PUT for full replacement, DELETE for removal (204, empty body). Deleting a parent may cascade. GET a record again after a write if you need its full representation. Collection responses have `count`, `next`, `previous` and `results`. Follow pages until `next` is null. The default limit is 100. Use `limit` and `offset`, or the client's `pages` iterator.
 
-`password2: asd123`
+| Resource | Required POST fields | Optional fields and notes |
+| --- | --- | --- |
+| `study/` | name, description, public | doi (URL), shared_with (email array) |
+| `assay/` | study, name, machine, description, temperature | study is an ID |
+| `media/`, `strain/` | name, description | Strain names are globally unique. |
+| `dna/` | name | DNA part |
+| `vector/` | name, dnas | Array of DNA IDs. GET `vectorall/` expands parts. Use `vector/` for writes. |
+| `chemical/` | name, description | pubchemid (integer or null) |
+| `supplement/` | name, chemical, concentration | chemical is an ID |
+| `sample/` | assay, row, col, strain | strain is an **array of IDs**. media and vector accept an ID or null. Set supplements and sboluri by PATCH after POST. |
+| `signal/` | name, description | color, e.g. `#00aa00` or `green` |
+| `measurement/` | sample, signal, time, value | sample and signal are IDs. No sboluri. |
 
-`email: john@doe.com`
+Registry entities except measurements accept optional `sboluri` URLs, subject to the sample creation rule above. The server sets the owner. Ordinary collections support `?id=`, `?search=` and resource filters in OpenAPI. For exact matching use e.g. `assay/?study=12`, `sample/?assay=20&row=1` or `measurement/?sample=30&signal=5`. Search fields vary. HTTP query values are scalar IDs, unlike the arrays on sockets.
 
-## Log In
-```shell
-curl --location --request POST 'localhost:8000/api/auth/log_in/' \
---header 'Content-Type: application/json' \
---data-raw '{
-	"username": "JohnDoe",
-	"password": "asd123"
-}
-'
+Anonymous reads cover public studies and their related data. Authenticated users can also see their own and shared studies, plus owned reusable records. Writes to studies and their assay, sample and measurement hierarchy require ownership. A collaborator has read access. Media, strain, supplement, chemical and signal edits require ownership and no dependent records. DNA and vector edits check ownership of all studies using them.
 
-```
-> The above command returns JSON structured like this:
+### Sharing and related lookups
 
-```json
-{
-    "refresh": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTYzNzg5NTk1MCwianRpIjoiZDVkMGU0MWY2MWE4NDk3ZjlmNTEyZWVmYTVkM2ZkYzYiLCJ1c2VyX2lkIjoyfQ.spzm6fvUty333NqrOdalQuq9dP4ze8-3JuKk-UbLcyQ",
-    "access": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5ODUwLCJqdGkiOiIwZGQ4Y2Q3N2VhZDk0NTQ5OWI0Mzg5MTU4ZjYzZTYzZCIsInVzZXJfaWQiOjJ9.Pu0807dYKqHFAXyvVAbe2E6K2dkrEgb7rhs_2T2-er8",
-    "username": "JohnDoe",
-    "email": "john@doe.com"
-}
-```
+- GET `user/?identifier=...` with an exact username or email. Check the returned account before sharing. A blank lookup returns no accounts.
+- GET `study/{id}/` for `is_owner` and `is_shared_with_me`. Only the owner receives populated `collaborators` and `shared_with`. PATCH `{"shared_with":["person@example.org"]}` **replaces** the list. Preserve existing entries when adding one. A collaborator can POST an empty object to `study/{id}/leave/`.
+- GET `assays_in_study/?id=12` for the assays in study 12. GET `vector_in_assay/`, `strain_in_assay/`, `media_in_assay/` or `signal_in_assay/` with `?id=20` for assay 20. These authenticated read-only collections are paginated. Their detail URLs also require the parent query parameter.
+
+### Create a small dataset
+
+Run this only in a disposable instance or a workspace where you intend to create records. Each call persists immediately. Keep the returned IDs for later examples.
 
 ```python
+from uuid import uuid4
 
-import requests
- 
-url = "http://localhost:8000/api/auth/log_in/"
- 
-payload = "{\n\t\"username\": \"JohnDoe\",\n\t\"password\": \"asd123\"\n}\n"
-headers = {}
- 
-response = requests.request("POST", url, headers=headers, data=payload)
- 
-print(response.text)
+def create(resource, **fields):
+    return api.insert(resource, **fields)["id"]
 
+study_id = create("study", name="Demo", description="API example", public=False)
+assay_id = create("assay", study=study_id, name="A", machine="Reader",
+                  description="Example plate", temperature=30)
+strain_id = create("strain", name="Demo-" + uuid4().hex, description="Example")
+dna_id = create("dna", name="Insert")
+vector_id = create("vector", name="Vector A", dnas=[dna_id])
+media_id = create("media", name="Medium A", description="Example")
+sample_id = create("sample", assay=assay_id, row=1, col=1,
+                   media=media_id, vector=vector_id, strain=[strain_id])
+gfp = create("signal", name="GFP", description="Reporter", color="green")
+od = create("signal", name="OD", description="Biomass", color="blue")
+for signal_id, scale in [(gfp, 20), (od, 1)]:
+    api.upload_measurements([
+        {"Time": i, "Measurement": scale * (i + 1)} for i in range(6)
+    ], sample=sample_id, signal=signal_id)
+query = {"sample": [sample_id], "signal": [gfp]}
+print(api.measurements(**query)["Measurement"])
 ```
 
+To attach a chemical, create a chemical and supplement, then PATCH the sample with `{"supplements":[42]}` using the actual supplement ID. Relationship arrays replace the current set. Use the chemical ID for analysis.
 
-If you have already registerd as an user you can just log in using the API.
+## WebSocket conventions
 
-Required parameters:
+Open `<ws_api><relative-path>?token=<encoded-access>`. Send JSON text frames, except the single file frame described below. Each operation uses one connection in the example client. Wait for the terminal message and close the socket. There are no request IDs for matching concurrent replies. A connection closing early is a failed or indeterminate request.
 
-`username: JohnDoe`
+| Relative path | First client type | Server replies |
+| --- | --- | --- |
+| `registry/measurements` | `measurements` | One `measurements` |
+| `registry/measurements` | `upload` | One `upload` with success or error |
+| `analysis/analysis` | `analysis` | Zero or more `progress_update`, then `finished` |
+| `plot/plot` | `plot` | Zero or more `progress_update`, then `plot_data` |
+| `registry/upload` | `init_upload` | Interactive exchange ending in `creation_done` or `error` |
 
-
-`password: asd123`
-
-When you do a log_in request you receive two tokens, a ``refresh`` token and an ``access token``. The ``refresh token``is used to keep the session alive, and you can give this token to the refresh endpoint to get a new ``access token``. The ``access token`` is used to access the different endpoints of the API, by giving it as a parameter in the header of the request in the following format:
-
-``--header 'Authorization: Bearer {access token}'``
-
-In the next section of this documentation you can find examples to it.
-## Refresh
-
-```shell
-curl --location --request POST 'localhost:8000/api/auth/refresh/' \
---header 'Content-Type: application/json' \
---data-raw '{
-	"refresh": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTYzNzg5NTk1MCwianRpIjoiZDVkMGU0MWY2MWE4NDk3ZjlmNTEyZWVmYTVkM2ZkYzYiLCJ1c2VyX2lkIjoyfQ.spzm6fvUty333NqrOdalQuq9dP4ze8-3JuKk-UbLcyQ"
-}
-'
-```
-> The above command returns JSON structured like this:
+### Query and decode measurements
 
 ```json
-{
-    "access": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik"
-}
+{"type":"measurements","parameters":{"study":[12],"assay":[20,21],"signal":[5]}}
 ```
 
+Use **at least one nonempty** array of integer IDs under `study`, `assay`, `sample`, `media`, `strain` or `vector`. The server matches any ID within a list and intersects lists. A strain filter matches a sample with any selected member. Omitted or empty arrays leave that dimension unrestricted. A signal list alone selects no samples. Omitting `signal` includes all signals. Use the study ID directly to include all of its assays without listing them first.
+
+A reply looks like this abbreviated frame.
+
+```json
+{"type":"measurements","data":"{\"Sample\":{\"0\":30},\"Signal_id\":{\"0\":5},\"Time\":{\"0\":0},\"Measurement\":{\"0\":20}}"}
+```
+
+Parse the frame, then parse its **string** `data`. The result maps column names to objects keyed by row index strings. Join columns by those keys, which can be nonconsecutive. Empty results can be `{}`. `api.measurements(**query)` returns a pandas DataFrame directly.
+
+- `Sample` and `Signal_id` are IDs. `Signal`, `Study`, `Assay`, `Media` and `Vector` are names. Resolve foreign keys through REST if IDs are needed.
+- `Strain` joins sorted names with `+`. The other columns include `Time`, `Measurement`, `Row`, `Column` and `Color`.
+- Supplement metadata includes `Chemical_id` as a list and numbered fields such as `Chemical_id1`, `Chemical1`, `Supplement1` and `Concentration1`. Missing values can be null. Do not assume the same chemical occupies position 1 in every sample.
+
+### Append observations
+
+Send this to `registry/measurements`. Use one sample and one signal per message. The table is JSON **inside a string**. The Python client accepts records or a DataFrame and serializes them. Both records and columns work with the server's pandas reader.
+
+```json
+{"type":"upload","parameters":{"sample":[30],"signal":[5]},"data":"[{\"Time\":0,\"Measurement\":20},{\"Time\":1,\"Measurement\":40}]"}
+```
+
+Expect `{"type":"upload","data":"success"}` or `{"type":"upload","data":"error","error":"..."}`. Use nonempty rows with finite values. Append has no deduplication. Check the existing rows before retrying a write.
+
+## Run an analysis
+
+```json
+{"type":"analysis","parameters":{"sample":[30],"signal":[5],"analysis":{"type":"Mean Expression","biomass_signal":6}}}
+```
+
+Each `progress_update` has a top-level integer `progress` (0–100) and string `data` containing one sample's table. Decode each table separately. A final `{"type":"finished"}` contains no accumulated data. A valid empty query can return only that message.
+
 ```python
-import requests
+analysis = {"type": "Mean Expression", "biomass_signal": od}
+for table in api.iter_analysis(analysis=analysis, **query):
+    print(table["Expression"])  # Demo mean is 70
+# Or get a single DataFrame with api.analysis(**query, **analysis).
+```
+
+Names and case matter. Parameters belong directly inside `analysis`. Supply signal and chemical **IDs**. The following are supported combinations for clients.
+
+| Exact type | Inputs and output |
+| --- | --- |
+| `Background Correct` | Corrected `Measurement`. Analysis socket only. |
+| `Velocity`, `Mean Velocity`, `Max Velocity` | Time series or summary in `Velocity`. Set smoothing windows. |
+| `Mean Expression`, `Max Expression` | Background-corrected summary in `Expression` per sample and signal name. |
+| `Expression Rate (indirect)` | `biomass_signal` and smoothing windows. Derivative divided by smoothed biomass, in `Rate`. |
+| `Expression Rate (direct)` | `biomass_signal`, `degr` and `eps_L`. Fitted `Rate`. |
+| `Expression Rate (inverse)` | `biomass_signal`, `degr`, `eps` and `n_gaussians`. Inverse estimate in `Rate`. |
+| `Alpha` | `biomass_signal`, `ndt`. Fits growth and reports the signal versus biomass slope in `Alpha`. |
+| `Rho` | Alpha inputs plus `ref_signal`. Include the reference among selected signals. `Rho` is Alpha divided by the sample's reference Alpha. |
+| `Induction Curve` | `analyte` and a summary `function`. Adds `Concentration`. |
+| `Heatmap` | Distinct `analyte1` and `analyte2` and a summary `function`. Adds `Concentration A` and `Concentration B`. |
+| `Kymograph` | `analyte` and `function` of `Expression Rate (direct)` or `Expression Rate (indirect)`. |
+
+Summary functions are `Mean Expression`, `Max Expression`, `Alpha` or `Rho`. Pass the function's parameters alongside `function`. For example, `{"type":"Induction Curve","function":"Mean Expression","analyte":9,"biomass_signal":6}`. Select samples containing the requested chemicals and multiple concentration levels for a useful plot.
+
+**Data requirements and defaults**
+
+- Except for velocity variants, analyses apply background correction first and exclude samples with no vector from the output. Controls are matched by assay and medium IDs. Vector-free, strain-free wells supply the medium baseline for biomass. All vector-free wells supply the other baseline. Use aligned time grids. Missing control sets can result in zero subtraction.
+- Set `biomass_signal` to identify biomass. Rate and ratiometric methods fetch this signal separately. Provide positive biomass with overlapping time points. `remove_data` defaults to false. When true, `bg_correction` scales the control standard deviation and `min_biomass` sets a biomass floor (both default 0). Filtering can remove the prefix through the last rejected point.
+- Use `smoothing_type: "savgol"` and odd integer `pre_smoothing` and `post_smoothing` windows (default 21 each, use 3 for a short series). Provide more observations than either window, including after time alignment. The velocity derivative uses unit sample spacing. Interpret it as per hour only with hourly sampling. See the [smoothing limitations](../analysis-smoothing-report.md).
+- Server defaults are `degr=0`, `eps_L=1e-7`, `eps=0.01`, `n_gaussians=20`, `ndt=2`. Growth fits need enough positive measurements spanning the growth phase. Treat nulls and empty output as missing results.
+
+## Request a plot
+
+```json
+{"type":"plot","parameters":{"study":[12],"signal":[5],"plotOptions":{"subplots":"Signal","markers":"Plasmid","plot":"Mean +/- std","normalize":"None"}}}
+```
+
+Omit `analysis` for raw measurements. To plot computed results include the same analysis object alongside `plotOptions`. The server selects the plot type. All four options are required.
+
+| Field | Values |
+| --- | --- |
+| `subplots`, `markers` | `Study`, `Assay`, `Plasmid` (alias `Vector`), `Media`, `Chassis` (alias `Strain`), `Supplement`, `Signal` |
+| `plot` | `Mean`, `Mean +/- std`, `All data points` |
+| `normalize` | `None`, `Temporal Mean`, `Mean/std`, `Min/Max` |
+
+Use `None` for summary analyses. Avoid normalizing flat signals. For sparse data choose `All data points` on time series. Group by Signal when comparing channels, especially for summaries. Mean time series interpolate on a 0.1 hour grid. Bars use group means and standard deviations. Heatmaps and kymographs scale by their maximum when possible.
+
+Plot progress is nested in `data.progress`. Wait for `{"type":"plot_data","data":{"figure":"..."}}`. An empty string means no figure. Otherwise parse the string as Plotly JSON with `data` and `layout`. The Python client does this for you.
+
+```python
 import json
-url = "http://localhost:8000/api/auth/refresh/"
-refresh_token = ##obtained from the log_in request
+from pathlib import Path
 
-refresh = requests.post (
-	url,
-	data = {'refresh' : refresh_token}
-)
-## and now the access token is:
-refresh.json["access"]
+figure = api.plot_json(analysis=analysis, **query)
+if figure:
+    Path("figure.json").write_text(json.dumps(figure))
+    # To get an interactive Plotly Figure directly instead of exporting JSON,
+    # use api.plot(analysis=analysis, **query).show()
 ```
 
-This endpoint is used to keep alive the session. The uses a ``refresh token``as a parameter and it returns a ``access token``. In this way you get refreshed access token everytime you need it.
+## Upload an instrument file
 
-# Service endpoints
+Use `registry/upload` for **new assays**. Use the measurement socket for existing samples. This process is stateful. Keep one socket open for every step.
 
-## Service info
+1. Send `{"type":"init_upload","data":{"study":12,"name":"Plate B","description":"Demo plate","machine":"FluoPi","temperature":30}}`. The study must be yours.
+2. Record `data.assay_id` from `ready_for_file`. The assay already exists at this point.
+3. Send one **binary** frame with the raw file bytes. No base64 or JSON envelope.
+4. Read `input_requests.data`. Its `dna`, `chemical` and `signal` arrays name the labels to resolve via REST. Confirm ambiguous names with the user.
+5. Send IDs in exactly the returned order within each category. For labels `{"dna":["Insert"],"chemical":[],"signal":["GFP"]}`, send e.g. `{"type":"metadata","data":{"dna":[10],"chemical":[],"signal":[5]}}`.
+6. Read `progress.data` as a fraction from 0 to 1. Wait for `creation_done`. On `error` read the string `data`. Inspect the assay before retrying. The workflow is not atomic.
 
-```shell
-curl "http://localhost:8000/api/info/"
-```
+### FluoPi JSON
+
+Use UTF-8 bytes. Colony keys are strings in JSON maps. Use the same colony IDs across positions, radii, DNA and fluorescence. Each series must align with `Times`. The uploader uses the first medium and strain for all colonies and creates an Area signal from π times radius squared.
 
 ```python
-import requests
-
-info = requests.get('http://localhost:8000/api/info/').json()
-```
-
-> The above command returns JSON structured like this:
-
-```json
-{
-  "name": "Flapjack API",
-  "version": "1.0.0",
-  "http_api": "http://localhost:8000/api/",
-  "ws_api": "ws://localhost:8000/ws/"
+file_data = {
+    "Times": [0, 1, 2, 3], "Selected colonies": [1],
+    "dnas": {"1": ["Insert"]}, "pos": {"1": [1, 1]},
+    "Radius": {"1": [1, 2, 3, 4]},
+    "Fluorescence Intensity": {"GFP": {"1": [9, 8, 7, 6]}},
+    "media": ["Medium A"], "strain": ["Example strain"]
 }
-```
-
-`GET /api/info/`
-
-Returns the canonical base URLs of this backend instance, so a deployed client
-can report or discover which backend it is bound to instead of relying only on
-build-time configuration.
-
-This endpoint requires no authentication.
-
-The two base URLs are returned ready to use as the `REACT_APP_HTTP_API` and
-`REACT_APP_WS_API` values: the HTTP base includes the trailing `/api/` and the
-websocket base includes the trailing `/ws/`.
-
-By default both are derived from the incoming request. Set the
-`FLAPJACK_PUBLIC_HTTP_API` and `FLAPJACK_PUBLIC_WS_API` environment variables
-when the API runs behind a reverse proxy whose public host differs from the
-request host.
-
-## User info
-
-```shell
-curl "http://localhost:8000/api/auth/user_info/" \
-  -H "Authorization: Bearer <access_token>"
-```
-
-```python
-import requests
-
-user = requests.get(
-	'http://localhost:8000/api/auth/user_info/',
-	headers = {'Authorization': f'Bearer {access_token}'}
-).json()
-```
-
-> The above command returns JSON structured like this:
-
-```json
-{
-  "username": "jdoe",
-  "email": "jdoe@example.org",
-  "first_name": "",
-  "last_name": ""
-}
-```
-
-`GET /api/auth/user_info/`
-
-Returns the profile fields of the authenticated user. Requires a valid access
-token.
-
-Use this to refresh the stored identity after a page reload without forcing a
-new login.
-
-Privilege flags such as `is_staff` and `is_superuser` are deliberately not
-returned.
-
-# RESTapi Endpoints models
-
-```python
-
-import requests
-model = ## your desire model.
-url = f'http://localhost:8000/api/{model}/'
-access_token = ## given by the log in request.
-kwargs = ## parameters of the model.
-Id = ### The ID of the data that you want to delete or patch.
-
-### To post data
-response = requests.post(
-	url,
-	headers = {'Authorization' : 'Bearer ' + str(access_token)},
-	data = kwards
+new_id = api.upload(
+    dict(study=study_id, name="Plate B", machine="FluoPi",
+         description="Synthetic example", temperature=30),
+    json.dumps(file_data).encode("utf-8"),
+    {"dna": {"Insert": dna_id}, "signal": {"GFP": gfp}, "chemical": {}},
 )
-
-### To get data
-info = requests.get(
-	url, 
-	headers = {'Authorization' : 'Bearer ' + str(acces_token)},
-	data = kwargs
-)
-### To patch data
-patch = requests.patch(
-	url+f'{id}/',
-	headers= {'Authorization' : 'Bearer ' + str(access_token)},
-	data=kwargs
-)
-
-### To delete data
-
-delete = requests.delete(
-	url+f'{Id}/',
-	headers = {'Authorization' : 'Bearer ' + str(access_token)}
-)
+print(api.measurements(assay=[new_id])["Signal"])
 ```
 
-The following endpoints are the ones that enable you to access to the data that you have stored in the database. You can use the ``GET``, ``POST``, ``PATCH`` and ``DELETE`` methods to access to the data. The way that you can access to this data is under the Flapjack system data structure. This structure is the following:
-
-![image](https://pubs.acs.org/na101/home/literatum/publisher/achs/journals/content/asbcd6/2021/asbcd6.2021.10.issue-1/acssynbio.0c00554/20210108/images/large/sb0c00554_0002.jpeg)
-
-As shown every endpoint is interconected with eachother in some sort of way. Using the RESTful API you are able to access to each one of the models in the database, so you can do whatever you want with it.
-
-In this case we have uploaded a file containing the data from an study about characterizing context effects on gene expression levels and dCas9 inverters, these studies can be found in the [flapjack paper](https://doi.org/10.1021/acssynbio.0c00554). 
-
-For each endpoint you will find a series of examples that will introduce you to the different ways that you can use the API. This examples are in the form of shell commands, and the response of them in json format.
-## Study
-> To get the total list of studies:
-
-```shell
-curl --location --request POST 'http://localhost:8000/api/study/' \
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
->Reponse
-
-```json
-{
-    "count": 2,
-    "next": null,
-    "previous": null,
-    "results": [
-        {
-            "id": 5,
-            "is_owner": true,
-            "shared_with": [],
-            "name": "cfps variants",
-            "description": "cfps variants for flapjack documentation",
-            "doi": "",
-            "public": false
-        },
-        {
-            "id": 6,
-            "is_owner": true,
-            "shared_with": [],
-            "name": "dcas9 inverters",
-            "description": "dcas9 inverters for flapjack documentation",
-            "doi": "",
-            "public": false
-        }
-    ]
-}
-```
-
-> To get the list of studies filtered by specific parameters:
-
-```shell
-curl --location --request GET 'http://localhost:8000/api/study/?name=cfps variants' \
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
-> Response
-
-```json
-{
-    "count": 1,
-    "next": null,
-    "previous": null,
-    "results": [
-        {
-            "id": 5,
-            "is_owner": true,
-            "shared_with": [],
-            "name": "cfps variants",
-            "description": "cfps variants for flapjack documentation",
-            "doi": "",
-            "public": false
-        }
-    ]
-}
-```
-
-> To search for an specific study:
-
-```shell
-curl --location --request GET 'http://localhost:8000/api/study/?search=dCas9' \
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
-> Response 
-
-```json
-{
-    "count": 1,
-    "next": null,
-    "previous": null,
-    "results": [
-        {
-            "id": 6,
-            "is_owner": true,
-            "shared_with": [],
-            "name": "dcas9 inverters",
-            "description": "dcas9 inverters for flapjack documentation",
-            "doi": "",
-            "public": false
-        }
-    ]
-}
-```
-This corresponds to a project, for example a paper or report, that corresponds to a certain question a researcher wants to address.
-
-In general the things that you can do with each REST model is:
-``GET``: Get all the data of the model, get filtered data by a set of parameter and get an specific data by the ID.
-``POST``: Create a new data in the model.
-``PATCH``: Update a data in the model.
-``DELETE``: Delete a data in the model.
-### Query parameters
-
-Key|Description
----|---
-name| Refers to the name given to the study
-description | The description of the Study
-doi| The doi of the study
-owner | The owner of the study
-public | Boolean that indicates whether the study is public or private
-
-
-
-## Assays 
-> To get the total list of assays:
-
-```shell
-curl --location --request GET 'http://localhost:8000/api/assay/'
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
-
-> Response
-
-```json
-
-{
-    "count": 5,
-    "next": null,
-    "previous": null,
-    "results": [
-        {
-            "id": 10,
-            "name": "dcas9 inverters 1",
-            "machine": "HTX Synergy",
-            "description": "dcas9 inverters, assay 1",
-            "temperature": 37.0,
-            "study": 6
-        },
-        {
-            "id": 9,
-            "name": "cfps variants",
-            "machine": "HTX Synergy",
-            "description": "cfps variants for flapjack documentation assay 1",
-            "temperature": 24.0,
-            "study": 5
-        },
-        {
-            "id": 11,
-            "name": "dcas9 inverters 2",
-            "machine": "HTX Synergy",
-            "description": "dcas9 inverters assay 2",
-            "temperature": 37.0,
-            "study": 6
-        },
-        {
-            "id": 12,
-            "name": "dcas9 inverters 3",
-            "machine": "HTX Synergy",
-            "description": "dcas9 inverters assay 3",
-            "temperature": 37.0,
-            "study": 6
-        },
-        {
-            "id": 13,
-            "name": "dcas9 inverters 4",
-            "machine": "HTX Synergy",
-            "description": "dcas9 inverters assay 4",
-            "temperature": 37.0,
-            "study": 6
-        }
-    ]
-}
-```
-
-> To get the list of assays filtered by specific parameters:
-
-```shell
-curl --location --request GET 'http://localhost:8000/api/assay/?temperature=37'
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
-
->Response
-
-```json
-{
-    "count": 4,
-    "next": null,
-    "previous": null,
-    "results": [
-        {
-            "id": 10,
-            "name": "dcas9 inverters 1",
-            "machine": "HTX Synergy",
-            "description": "dcas9 inverters, assay 1",
-            "temperature": 37.0,
-            "study": 6
-        },
-        {
-            "id": 11,
-            "name": "dcas9 inverters 2",
-            "machine": "HTX Synergy",
-            "description": "dcas9 inverters assay 2",
-            "temperature": 37.0,
-            "study": 6
-        },
-        {
-            "id": 12,
-            "name": "dcas9 inverters 3",
-            "machine": "HTX Synergy",
-            "description": "dcas9 inverters assay 3",
-            "temperature": 37.0,
-            "study": 6
-        },
-        {
-            "id": 13,
-            "name": "dcas9 inverters 4",
-            "machine": "HTX Synergy",
-            "description": "dcas9 inverters assay 4",
-            "temperature": 37.0,
-            "study": 6
-        }
-    ]
-}
-```
-> Search for an specific assay:
-
-```shell
-curl --location --request GET 'http://localhost:8000/api/assay/?search=dcas9 inverters 3'
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
-
-> Response
-
-```json
-{
-    "count": 1,
-    "next": null,
-    "previous": null,
-    "results": [
-        {
-            "id": 12,
-            "name": "dcas9 inverters 3",
-            "machine": "HTX Synergy",
-            "description": "dcas9 inverters assay 3",
-            "temperature": 37.0,
-            "study": 6
-        }
-    ]
-}
-```
-
-The assays refears to measurement of experiments, including replicates and varying experimental conditions, performed to explore different aspects of the study.
-
-
-### Query Parameters
-
-Key|Description
----|---
-study | Name of the associated study
-id| ID given to the assay
-Temperature| Temperature of development of the assay
-machine | Machine used for the assay
-study| Number of the assay in an specific study
-
-## Sample
-
-> To get the total list of samples:
-
-```shell
-curl --location --request GET 'localhost:8000/api/sample/' \
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
-
->Response
-
-```json
-{
-    "count": 480,
-    "next": "http://localhost:8000/api/sample/?limit=100&offset=100",
-    "previous": null,
-    "results": [
-		{
-            "id": 665,
-            "row": 8,
-            "col": 5,
-            "assay": 12,
-            "media": 1,
-            "strain": null,
-            "vector": null,
-            "supplements": [
-                2,
-                11
-            ]
-        },
-        {
-            "id": 578,
-            "row": 1,
-            "col": 2,
-            "assay": 12,
-            "media": 1,
-            "strain": 1,
-            "vector": 13,
-            "supplements": [
-                2,
-                3
-            ]
-        },
-        {
-            "id": 730,
-            "row": 5,
-            "col": 10,
-            "assay": 13,
-            "media": 5,
-            "strain": 1,
-            "vector": 12,
-            "supplements": [
-                2,
-                11
-            ]
-        },
-		...
-	]
-}
-```
->Due to the large number of samples, we are going to show the firts 3 samples.
-
-> To get the list of samples filtered by specific parameters:
-
-```shell
-curl --location --request GET 'localhost:8000/api/sample/?id=730' \
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
-
->Response
-
-```json
-{
-    "count": 1,
-    "next": null,
-    "previous": null,
-    "results": [
-        {
-            "id": 730,
-            "row": 5,
-            "col": 10,
-            "assay": 13,
-            "media": 5,
-            "strain": 1,
-            "vector": 12,
-            "supplements": [
-                2,
-                11
-            ]
-        }
-    ]
-}
-```
-> Search for an specific sample:
-
-```shell
-curl --location --request GET 'localhost:8000/api/sample/?search=TM' \
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
-
-Sample orresponds to the basic unit that is subject to measurement, for example a colony or a well in a microplate.
-
-### Query Parameters
-
-Key| Description
----|---
-assay | Assays used in the sample
-media | Media used in the sample
-strain | Strain utilised in the sample
-vector | Vector that was used in the sample
-supplements | Supplement utilised in the sample
-row | Position in the assay layout (row)
-col | Position in the assay layout (column)
-
-## Vector
-
-The vector describes the synthetic DNAs encoding a genetic circuit, including links to part composition and sequence via the corresponding SynBioHub URIs.
-
-### Query Parameters
-
-Key|Description
----|---
-owner | Name of the owner of the data of the query
-name | Name of the vector 
-dnas | DNAs conteined in the vector 
-
-## DNA
-> To get the total list of dna:
-
-```shell
-curl --location --request GET 'http://localhost:8000/api/dna/' \
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
-
->Response
-
-```json
-{
-    "count": 11,
-    "next": null,
-    "previous": null,
-    "results": [
-		{
-            "id": 19,
-            "name": "tma 5",
-            "sboluri": ""
-        },
-        {
-            "id": 15,
-            "name": "L1-30A ft",
-            "sboluri": ""
-        },
-        {
-            "id": 16,
-            "name": "Ccat 1",
-            "sboluri": ""
-        },
-		...
-	]
-}
-```
->Due to the large amount of DNA, we are going to show the first 3 dna.
-
-> To get the list of dna filtered by specific parameters:
-
-```shell
-curl --location --request GET 'http://localhost:8000/api/dna/?id=12' \
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
-
->Response
-```json
-{
-    "count": 1,
-    "next": null,
-    "previous": null,
-    "results": [
-        {
-            "id": 12,
-            "name": "L1-23A ft",
-            "sboluri": ""
-        }
-    ]
-}
-```
-
-> Search for an specific dna entry:
-
-```shell
-curl --location --request GET 'http://localhost:8000/api/dna/?search=tma 5' \
---header 'Authorization: Bearer eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNjM3ODA5OTE3LCJqdGkiOiJmM2Q1MDZiMDBhYTc0MjQ1YWI4ZWVhZWExNmMyNGJiYSIsInVzZXJfaWQiOjJ9.w7zBOCM962a5GJ6zxZXigYNTUFIkNrI0qgxNAHU_Jik'
-```
-
->Response
-
-```json
-{
-    "count": 1,
-    "next": null,
-    "previous": null,
-    "results": [
-        {
-            "id": 19,
-            "name": "tma 5",
-            "sboluri": ""
-        }
-    ]
-}
-```
-
-DNA corresponds to the DNA parts that, later on, will compose a vector that can be used in the assay.
-
-### Query Parameters
-
-Key|Description
----|---
-owner| Owner of the DNA 
-name| Name of the DNA 
-sboluri| SBOLURI of the DNA 
-
-## Media
-
-The media corresponds to the composition of the substrate that drives the genetic circuit, media in the case of live cell assays, or extract for cell-free experiments.
-
-
-### Query Parameters
-
-Key | Description
---- | ---
-owner | owner of the media
-name | Name of the media
-description | Description of the media
-
-
-## Strain
-
-The strains refers to the chassis organism, if any, hosting the genetic circuit.
-
-### Query Parameters
-
-Key |description
----|---
-owner | Name of the owner of the data of the strain
-name | Name of the strain
-description | Description of the strain
-
-## Supplement
-
-Supplemente is any supplementary chemicals that interact with components of the genetic circuit. It's compose of a serie of Chemical data objects.
-
-### Query Parameters
-Key | Description
----| ---
-owner | Name of the owner of the data 
-name | Name of the certiain suplement
-chemical | Chemicals used in the suplement
-concentration | Concentration of the chemicals (Is the concentration of the chemicals or suplement???)
-
-## Chemical
-
-This registry refers to the chemical(s) that compose the supplement used during the experiments used to obtain data.
-
-### Query Parameters
-Key|Description
----|---
-owner | Name of the owner of the chemical data
-name| Name of the chemical
-description | Description of the chemical
-pubchemid | Pubchem id of the chemical
-
-
-## Measurement
-
-The messurement is the value of the raw measurement recorded for a particular sample during an assay at a particular time.
-
-### Query Parameters
-
-Key| Description
----|---
-sample | Sample that is associated with this measurement
-signal | Signal associated with this measurement
-value | Value of the measurement
-time | Time measurement
-## Signal
-
-Signal is the subject of measurements, for example a fluorescence channel with given filter bandwidths.
-
-### Query Parameters
-
-Key | Description
---- | ---
-owner | Owner of the signal data
-name | Name of the signal data
-description | Description of the signal data
-color | Color of the signal utilized
-
-
-# websocket API
-## Introduction
-
-
-A websockat API is an advance technology that allows the communicate interactivily to the server. This is a very powerful tool because enables a longer conection to the server, in a full-duplex way. An important insight in this matter is that the websocket API enables an persistant conection to the server.
-
-These structure of API is used in Flapjack to communicate with the server with a more stable communication than that given by a REST API. We use this because the following endpoints are based on calculations that the require an stable conection with the client in order to bring the best service.
-## Upload_measurements
-
-## Measurements
-
-The meassurements endpoint *(note that it's different from the measurement endpoint)* is used to get the measurements of an specific data uploaded to the Flapjack server. This endpoint retrive a large quantity of data, because is used to get more than one mearsurement from the server.
-
-This endpoint gives as a result a .json file that contains the meassurements that were asked to the server.
-
-
-## Analysis
->To connect to the websocket
-
-```python
-import websockets
-import json
-
-params = kwargs
-
-uri = 'ws://localhost:8000/ws/analysis/analysis?token='+access_token
-payload = {
-	"type" : "analysis",
-	"parameters" : params
-}
-
-with websockets.connect(uri) as websocket:
-	websocket.send(json.dumps(payload))
-	response_json = webscket.recv()
-	response data = json.loads(response_json)
-```
-This endpoint is in charge of developing most of the calculations and the result is a .json file that can be interpreted as a pandas data frame. There are many analysis available in Flapjack at the moment, allowing you to analyze your data using many methods. This endpoint gives a .json file that can be interpreted as a pandas data frame.
-
-The `params` variable refers to the different kinds of analysis and data provided to the analysis websocket.
-
-**Types of analysis**
-### Velocity
-
-
-
-### Query Parameters
-
-Key | Description
---- | --- 
-df | DataFrame containing the data to analyze. 
-pre_smoothing |  Savitsky-Golay filter parameter. Is the initial smoothing parameter.
-post_smoothing | Savitsky-Golay filter parameter. Is the final smoothing parameter.
-
-### Expression Rate (Indirect)
-
-The expression rate analysis refers to analyze the expression of the genes in a certain study. In this case, the analysis is done using an indirect method.
-
-### Query Parameters
-
-Key | Description
---- | ---
-df | DataFrame containing the data to analyze. 
-density_df | DataFrame with density measurements.
-pre_smoothing | Savitsky-Golay filter parameter. Is the initial smoothing parameter.
-post_smoothing | Savitsky-Golay filter parameter. Is the final smoothing parameter.
-
-### Expression Rate (Direct)
-
-This analysis of the expression rate is based on a direct method.
-
-### Query Parameters
-
-Key | Description
----|---
-df | DataFrame containing the data to analyze. 
-density_df | DataFrame with density (biomass) measurements.
-degr | Degradation rate of the reporter protein. 
-eps_L | Insignificant value for model fitting. 
-
-### Expression Rate (Inverse)
-
-This expression rate analysis is based on a inverse method.
-
-### Query Parameters
-
-Key | Description
---- | ---
-df | DataFrame containing the data to analyze. 
-density_df | DataFrame with density (biomass) measurements.
-degr | Degradation rate of the reporter protein. 
-eps | Tikhoniv regularization parameter.
-n_gaussians | Number of gaussians in basis. 
-
-### Mean Expression
-
-This analysis returns a data frame containing the mean values for each sample.
-
-### Query Parameters
-Key | Description
---- | ---
-df | DataFrame containing the data to analyze. 
-
-### Max expression 
-
-This analysis returns a data frame containing the max values for each sample.
-
-### Query Parameters
-
-Key| Description
----|---
-df | DataFrame containing the data to analyze.
-
-### Mean Velocity
-
-This analysis returns a data frame containing the mean velocity for each sample.
-
-### Query Parameters
-Key | Description
----|---
-df | DataFrame containing the data to analyze.
-
-### Max Velocity
-
-This analysis returns a data frame containing the max velocity for each sample.
-
-### Query Parameters
-
-Key | Description
----|---
-df | DataFrame containing the data to analyze.
-
-### Induction Curve
-**Is this correct?**
-### Query Parameters
-Key | Description
----|---
-df | DataFrame containing the data to analyze.
-
-### Kymograph
-**This one is strange because it calls the past analysis.**
-### Query Parameters
-Key | Description
----|---
-df | DataFrame containing the data to analyze.
-
-### Heatmap 
-
-### Query Parameters
-
-Key | Description
----|---
-df | DataFrame containing the data to analyze.
-
-### Ratiometric Alpha
-
-### Query Parameters
-
-Key | Description
----|---
-df | DataFrame containing the data to analyze.
-bounds | Tuple of list of min and max values for  Gompertz model parameters.
-density_df | DataFrame containing biomass measurements.
-ndf | Number of doubling times to extend exponential phase.
-
-### Ratiometric Rho
-
-### Query Parameters
-
-Key | Description
----|---
-df | DataFrame containing the data to analyze.
-bounds | Tuple of list of min and max values for  Gompertz model parameters.
-density_df | DataFrame containing biomass measurements.
-ref_df | DataFrame containing reference measurements.
-ndf | Number of doubling times to extend exponential phase.***
-
-## Plot
-
-This final endpoit is used to visualize the data that was retrive from the server after doing the analysis. The way that the endpoint works is that the analizis .json file given by the analizis endpoint is modified in order to be interpreted as a data frame interpretable for plotting tools, such as matplotlib.
-### Normalize
-
-In order to normalize the data and plot it we have provided many different options.
-
-### Query Parameters
-
-Key | Description
----|---
-Temporal Mean | Normalize the data by the temporal mean of the data. 
-Mean/std | Normalize the data by the mean of the data divided by the standar deviation.
-Min/Max | Normalize the data by the cocient of the minimum and maximum values.
-None | The data is not normalized.
-
-### Subplots
-
-When making a plot you can select different subplots according to what best suits your needs. You can plot the different registry parameters.
-
-### Query Parameters
-
-Key | Description
---- | ---
-Signal | The subplots are plotted from signal data.
-Study | The subplots are plotted from study data.
-Assay | The subplots are plotted from assay data.
-Vector | The subplots are plotted from vector data.
-Media | The subplots are plotted from media data.
-Strain | The subplots are plotted from strain data.
-Supplemente | The subplots are plotted from supplement data.
-
-### Lines/Markers
-
-This refers to the curves you want to be shown in each of the plots. The query parameters are the same as the previously mentioned.
-
-### Plot
-
-It corresponds to the detail you want to have in each of the curves.
-
-### Query Parameters
-
-Key | Description
---- | ---
-Mean | The datail is in the mean of the curves.
-Mean +/- std | The detail is in the Mean, max, minimum, and standar deviation of the data.
-All data points | You plot all the points, not givin more detail to anyone.
+The same `api.upload(assay, file, ids)` method accepts a file path. To resolve
+labels dynamically, supply a callable as `ids`. It receives the three label lists and
+returns the same category-to-label-to-ID mapping. If the exchange fails after
+`ready_for_file`, `flapjack.UploadError.assay_id` identifies the partial import.
+
+### Excel workbooks
+
+These are parser requirements from [registry/upload.py](../../flapjack_api/registry/upload.py). Use an instrument export matching the existing layout. The worked upload above uses FluoPi.
+
+- `HTX Synergy` needs `Data` with the `End Kinetic` marker in column A, signal blocks, a `Time` column, well headers and a final `Results` block.
+- `BMG` needs `OD` and `Fluo` with `Well`, `Content`, channel headers and elapsed-time labels like `1h30min`. Map the OD channel to a signal named `OD`.
+- Both use `Media`, `Strains`, `DNA` and optionally `Chemicals` sheets. Use 96-well grids in B2:M9, headed in A1. Additional DNA and chemical grids start every ten rows. Use titles matching `Media`, `Strains` and DNA titles containing `DNA`. Supply concentrations in mol/L. Only positive concentrations produce supplements.
+- Use the literal text `None` for unused media, absent strains and absent DNA. A blank grid cell can become numeric zero. A media value of `None` skips that well. Separate consortium strains with commas.

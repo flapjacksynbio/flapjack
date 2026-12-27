@@ -1,0 +1,3042 @@
+openapi: 3.0.3
+info:
+  title: Flapjack HTTP API
+  version: 1.0.0
+  description: Supported client operations. Use http_api without its final slash as server URL. Use vector for writes
+    and vectorall for expanded reads. See index.html.md for ownership rules.
+servers:
+- url: http://localhost:8000/api
+security:
+- accessToken: []
+paths:
+  /:
+    get:
+      operationId: registryRoot
+      summary: List registry links
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+        default:
+          $ref: '#/components/responses/Error'
+  /info/:
+    get:
+      operationId: discover
+      summary: Discover API roots
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  version:
+                    type: string
+                  http_api:
+                    type: string
+                  ws_api:
+                    type: string
+                required:
+                - name
+                - version
+                - http_api
+                - ws_api
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/register/:
+    post:
+      operationId: register
+      summary: Register with matching passwords and a unique email
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                email:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                password2:
+                  type: string
+                  format: password
+              required:
+              - username
+              - email
+              - password
+              - password2
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  refresh:
+                    type: string
+                  access:
+                    type: string
+                required:
+                - refresh
+                - access
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/log_in/:
+    post:
+      operationId: log_in
+      summary: Sign in with username or email in username
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+                  format: password
+              required:
+              - username
+              - password
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  refresh:
+                    type: string
+                  access:
+                    type: string
+                  username:
+                    type: string
+                  email:
+                    type: string
+                required:
+                - refresh
+                - access
+                - username
+                - email
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/refresh/:
+    post:
+      operationId: refresh
+      summary: Exchange a refresh token for a new access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh:
+                  type: string
+              required:
+              - refresh
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access:
+                    type: string
+                required:
+                - access
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/log_out/:
+    post:
+      operationId: log_out
+      summary: Blacklist the supplied refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh:
+                  type: string
+              required:
+              - refresh
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+                required:
+                - detail
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/user_info/:
+    get:
+      operationId: user_info
+      summary: Read the current profile
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  username:
+                    type: string
+                  email:
+                    type: string
+                  first_name:
+                    type: string
+                  last_name:
+                    type: string
+                required:
+                - username
+                - email
+                - first_name
+                - last_name
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/change_password/:
+    post:
+      operationId: change_password
+      summary: Change password and replace all refresh sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                current_password:
+                  type: string
+                  format: password
+                new_password:
+                  type: string
+                  format: password
+                new_password2:
+                  type: string
+                  format: password
+              required:
+              - current_password
+              - new_password
+              - new_password2
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+                  access:
+                    type: string
+                  refresh:
+                    type: string
+                required:
+                - detail
+                - access
+                - refresh
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/change_email/:
+    post:
+      operationId: change_email
+      summary: Change email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                current_password:
+                  type: string
+                  format: password
+                email:
+                  type: string
+              required:
+              - current_password
+              - email
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+                  email:
+                    type: string
+                required:
+                - detail
+                - email
+        default:
+          $ref: '#/components/responses/Error'
+  /auth/change_username/:
+    post:
+      operationId: change_username
+      summary: Change username
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                current_password:
+                  type: string
+                  format: password
+                username:
+                  type: string
+              required:
+              - current_password
+              - username
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+                  username:
+                    type: string
+                required:
+                - detail
+                - username
+        default:
+          $ref: '#/components/responses/Error'
+  /study/:
+    get:
+      operationId: listStudy
+      summary: List study
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/name'
+      - $ref: '#/components/parameters/doi'
+      - $ref: '#/components/parameters/sboluri'
+      - $ref: '#/components/parameters/is_owner'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudyPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createStudy
+      summary: Create study
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StudyWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Study'
+        default:
+          $ref: '#/components/responses/Error'
+      description: Only owners can change sharing. shared_with replaces the email list.
+  /study/{id}/:
+    get:
+      operationId: getStudy
+      summary: Read study
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Study'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceStudy
+      summary: Replace study
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StudyWrite'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Study'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateStudy
+      summary: Update study
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StudyPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Study'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteStudy
+      summary: Delete study and cascading dependants
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /assay/:
+    get:
+      operationId: listAssay
+      summary: List assay
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/study'
+      - $ref: '#/components/parameters/temperature'
+      - $ref: '#/components/parameters/name'
+      - $ref: '#/components/parameters/machine'
+      - $ref: '#/components/parameters/description'
+      - $ref: '#/components/parameters/sboluri'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssayPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createAssay
+      summary: Create assay
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssayWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assay'
+        default:
+          $ref: '#/components/responses/Error'
+      description: Writes require study ownership.
+  /assay/{id}/:
+    get:
+      operationId: getAssay
+      summary: Read assay
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assay'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceAssay
+      summary: Replace assay
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssayWrite'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assay'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateAssay
+      summary: Update assay
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssayPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assay'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteAssay
+      summary: Delete assay and cascading dependants
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /sample/:
+    get:
+      operationId: listSample
+      summary: List sample
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/assay'
+      - $ref: '#/components/parameters/media'
+      - $ref: '#/components/parameters/strain'
+      - $ref: '#/components/parameters/vector'
+      - $ref: '#/components/parameters/supplements'
+      - $ref: '#/components/parameters/row'
+      - $ref: '#/components/parameters/col'
+      - $ref: '#/components/parameters/sboluri'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SamplePage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createSample
+      summary: Create sample
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SampleCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SampleCreated'
+        default:
+          $ref: '#/components/responses/Error'
+      description: strain is an array. Set supplements and sboluri by PATCH after creation.
+  /sample/{id}/:
+    get:
+      operationId: getSample
+      summary: Read sample
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sample'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceSample
+      summary: Replace sample
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SampleWrite'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sample'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateSample
+      summary: Update sample
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SamplePatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sample'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteSample
+      summary: Delete sample and cascading dependants
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /dna/:
+    get:
+      operationId: listDna
+      summary: List dna
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/name'
+      - $ref: '#/components/parameters/sboluri'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DnaPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createDna
+      summary: Create dna
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DnaWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dna'
+        default:
+          $ref: '#/components/responses/Error'
+      description: A DNA part used by vectors.
+  /dna/{id}/:
+    get:
+      operationId: getDna
+      summary: Read dna
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dna'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceDna
+      summary: Replace dna
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DnaWrite'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dna'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateDna
+      summary: Update dna
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DnaPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dna'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteDna
+      summary: Delete dna and cascading dependants
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /media/:
+    get:
+      operationId: listMedia
+      summary: List media
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/name'
+      - $ref: '#/components/parameters/description'
+      - $ref: '#/components/parameters/sboluri'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createMedia
+      summary: Create media
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        default:
+          $ref: '#/components/responses/Error'
+      description: An unused medium can be edited by its owner.
+  /media/{id}/:
+    get:
+      operationId: getMedia
+      summary: Read media
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceMedia
+      summary: Replace media
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaWrite'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateMedia
+      summary: Update media
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteMedia
+      summary: Delete media and cascading dependants
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /strain/:
+    get:
+      operationId: listStrain
+      summary: List strain
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/name'
+      - $ref: '#/components/parameters/description'
+      - $ref: '#/components/parameters/sboluri'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StrainPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createStrain
+      summary: Create strain
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StrainWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Strain'
+        default:
+          $ref: '#/components/responses/Error'
+      description: Names are globally unique.
+  /strain/{id}/:
+    get:
+      operationId: getStrain
+      summary: Read strain
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Strain'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceStrain
+      summary: Replace strain
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StrainWrite'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Strain'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateStrain
+      summary: Update strain
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StrainPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Strain'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteStrain
+      summary: Delete strain and cascading dependants
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /measurement/:
+    get:
+      operationId: listMeasurement
+      summary: List measurement
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/sample'
+      - $ref: '#/components/parameters/signal'
+      - $ref: '#/components/parameters/value'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeasurementPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createMeasurement
+      summary: Create measurement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeasurementWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Measurement'
+        default:
+          $ref: '#/components/responses/Error'
+      description: One observation. Time is in hours.
+  /measurement/{id}/:
+    get:
+      operationId: getMeasurement
+      summary: Read measurement
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Measurement'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceMeasurement
+      summary: Replace measurement
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeasurementWrite'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Measurement'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateMeasurement
+      summary: Update measurement
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MeasurementPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Measurement'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteMeasurement
+      summary: Delete measurement and cascading dependants
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /signal/:
+    get:
+      operationId: listSignal
+      summary: List signal
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/name'
+      - $ref: '#/components/parameters/description'
+      - $ref: '#/components/parameters/color'
+      - $ref: '#/components/parameters/sboluri'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignalPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createSignal
+      summary: Create signal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignalWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Signal'
+        default:
+          $ref: '#/components/responses/Error'
+      description: Color is lowercased on write.
+  /signal/{id}/:
+    get:
+      operationId: getSignal
+      summary: Read signal
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Signal'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceSignal
+      summary: Replace signal
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignalWrite'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Signal'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateSignal
+      summary: Update signal
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignalPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Signal'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteSignal
+      summary: Delete signal and cascading dependants
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /chemical/:
+    get:
+      operationId: listChemical
+      summary: List chemical
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/name'
+      - $ref: '#/components/parameters/description'
+      - $ref: '#/components/parameters/pubchemid'
+      - $ref: '#/components/parameters/sboluri'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChemicalPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createChemical
+      summary: Create chemical
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChemicalWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Chemical'
+        default:
+          $ref: '#/components/responses/Error'
+      description: Chemical identity for supplements.
+  /chemical/{id}/:
+    get:
+      operationId: getChemical
+      summary: Read chemical
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Chemical'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceChemical
+      summary: Replace chemical
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChemicalWrite'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Chemical'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateChemical
+      summary: Update chemical
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChemicalPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Chemical'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteChemical
+      summary: Delete chemical and cascading dependants
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /supplement/:
+    get:
+      operationId: listSupplement
+      summary: List supplement
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/chemical'
+      - $ref: '#/components/parameters/name'
+      - $ref: '#/components/parameters/concentration'
+      - $ref: '#/components/parameters/sboluri'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupplementPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createSupplement
+      summary: Create supplement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplementWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Supplement'
+        default:
+          $ref: '#/components/responses/Error'
+      description: Concentration is in molar units.
+  /supplement/{id}/:
+    get:
+      operationId: getSupplement
+      summary: Read supplement
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Supplement'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceSupplement
+      summary: Replace supplement
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplementWrite'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Supplement'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateSupplement
+      summary: Update supplement
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupplementPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Supplement'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteSupplement
+      summary: Delete supplement and cascading dependants
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /vector/:
+    get:
+      operationId: listVector
+      summary: List vector
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/name'
+      - $ref: '#/components/parameters/dnas'
+      - $ref: '#/components/parameters/sboluri'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VectorPage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createVector
+      summary: Create vector
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VectorWrite'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vector'
+        default:
+          $ref: '#/components/responses/Error'
+      description: dnas is an array of DNA IDs.
+  /vector/{id}/:
+    get:
+      operationId: getVector
+      summary: Read vector
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vector'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: replaceVector
+      summary: Replace vector
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VectorWrite'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vector'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updateVector
+      summary: Update vector
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VectorPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vector'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: deleteVector
+      summary: Delete vector and cascading dependants
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '204':
+          description: Deleted
+        default:
+          $ref: '#/components/responses/Error'
+  /vectorall/:
+    get:
+      operationId: listVectorall
+      summary: List vectorall
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/search'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/name'
+      - $ref: '#/components/parameters/dnas'
+      - $ref: '#/components/parameters/sboluri'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VectorAllPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /vectorall/{id}/:
+    get:
+      operationId: getVectorall
+      summary: Read vectorall
+      security:
+      - {}
+      - accessToken: []
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VectorAll'
+        default:
+          $ref: '#/components/responses/Error'
+  /user/:
+    get:
+      operationId: listUser
+      summary: List user
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/identifier'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /user/{id}/:
+    get:
+      operationId: getUser
+      summary: Read user
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      - $ref: '#/components/parameters/identifier'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        default:
+          $ref: '#/components/responses/Error'
+  /assays_in_study/:
+    get:
+      operationId: listAssaysInStudy
+      summary: List assays_in_study
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/parent'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssayPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /assays_in_study/{id}/:
+    get:
+      operationId: getAssaysInStudy
+      summary: Read assays_in_study
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      - $ref: '#/components/parameters/parent'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assay'
+        default:
+          $ref: '#/components/responses/Error'
+  /vector_in_assay/:
+    get:
+      operationId: listVectorInAssay
+      summary: List vector_in_assay
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/parent'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VectorPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /vector_in_assay/{id}/:
+    get:
+      operationId: getVectorInAssay
+      summary: Read vector_in_assay
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      - $ref: '#/components/parameters/parent'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vector'
+        default:
+          $ref: '#/components/responses/Error'
+  /strain_in_assay/:
+    get:
+      operationId: listStrainInAssay
+      summary: List strain_in_assay
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/parent'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StrainPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /strain_in_assay/{id}/:
+    get:
+      operationId: getStrainInAssay
+      summary: Read strain_in_assay
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      - $ref: '#/components/parameters/parent'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Strain'
+        default:
+          $ref: '#/components/responses/Error'
+  /media_in_assay/:
+    get:
+      operationId: listMediaInAssay
+      summary: List media_in_assay
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/parent'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /media_in_assay/{id}/:
+    get:
+      operationId: getMediaInAssay
+      summary: Read media_in_assay
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      - $ref: '#/components/parameters/parent'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        default:
+          $ref: '#/components/responses/Error'
+  /signal_in_assay/:
+    get:
+      operationId: listSignalInAssay
+      summary: List signal_in_assay
+      parameters:
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/offset'
+      - $ref: '#/components/parameters/parent'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignalPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /signal_in_assay/{id}/:
+    get:
+      operationId: getSignalInAssay
+      summary: Read signal_in_assay
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      - $ref: '#/components/parameters/parent'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Signal'
+        default:
+          $ref: '#/components/responses/Error'
+  /study/{id}/leave/:
+    post:
+      operationId: leaveStudy
+      summary: Remove yourself from a shared study
+      parameters:
+      - $ref: '#/components/parameters/pk'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+                required:
+                - detail
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    accessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    pk:
+      in: path
+      name: id
+      schema:
+        type: integer
+      required: true
+    parent:
+      in: query
+      name: id
+      schema:
+        type: integer
+      description: Parent study or assay ID.
+      required: true
+    identifier:
+      in: query
+      name: identifier
+      schema:
+        type: string
+      description: Exact username or email, case insensitive.
+      required: true
+    limit:
+      in: query
+      name: limit
+      schema:
+        type: integer
+        default: 100
+        minimum: 1
+    offset:
+      in: query
+      name: offset
+      schema:
+        type: integer
+        minimum: 0
+    search:
+      in: query
+      name: search
+      schema:
+        type: string
+      description: DRF search over the resource’s configured text fields.
+    id:
+      in: query
+      name: id
+      schema:
+        type: integer
+    name:
+      in: query
+      name: name
+      schema:
+        type: string
+      description: Exact name.
+    doi:
+      in: query
+      name: doi
+      schema:
+        type: string
+    sboluri:
+      in: query
+      name: sboluri
+      schema:
+        type: string
+      description: Case-insensitive substring match.
+    is_owner:
+      in: query
+      name: is_owner
+      schema:
+        type: boolean
+    study:
+      in: query
+      name: study
+      schema:
+        type: integer
+    temperature:
+      in: query
+      name: temperature
+      schema:
+        type: number
+    machine:
+      in: query
+      name: machine
+      schema:
+        type: string
+      description: Case-insensitive substring match.
+    description:
+      in: query
+      name: description
+      schema:
+        type: string
+      description: Case-insensitive substring match.
+    assay:
+      in: query
+      name: assay
+      schema:
+        type: integer
+    media:
+      in: query
+      name: media
+      schema:
+        type: integer
+    strain:
+      in: query
+      name: strain
+      schema:
+        type: integer
+    vector:
+      in: query
+      name: vector
+      schema:
+        type: integer
+    supplements:
+      in: query
+      name: supplements
+      schema:
+        type: integer
+    row:
+      in: query
+      name: row
+      schema:
+        type: integer
+    col:
+      in: query
+      name: col
+      schema:
+        type: integer
+    sample:
+      in: query
+      name: sample
+      schema:
+        type: integer
+    signal:
+      in: query
+      name: signal
+      schema:
+        type: integer
+    value:
+      in: query
+      name: value
+      schema:
+        type: number
+    color:
+      in: query
+      name: color
+      schema:
+        type: string
+      description: Case-insensitive substring match.
+    pubchemid:
+      in: query
+      name: pubchemid
+      schema:
+        type: integer
+    chemical:
+      in: query
+      name: chemical
+      schema:
+        type: integer
+    concentration:
+      in: query
+      name: concentration
+      schema:
+        type: number
+    dnas:
+      in: query
+      name: dnas
+      schema:
+        type: integer
+  responses:
+    Error:
+      description: 400 field errors, 401 authentication, 403 forbidden, 404 absent or hidden, 405 method, or server
+        error. See _errors.md.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+  schemas:
+    StudyWrite:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        public:
+          type: boolean
+        shared_with:
+          type: array
+          items:
+            type: string
+          description: Full replacement list of collaborator emails. Visible only to the owner.
+        doi:
+          type: string
+        sboluri:
+          type: string
+        is_owner:
+          type: boolean
+        is_shared_with_me:
+          type: boolean
+          description: The caller is explicitly listed as a collaborator.
+        collaborators:
+          type: array
+          items:
+            type: object
+            properties:
+              username:
+                type: string
+              email:
+                type: string
+            required:
+            - username
+            - email
+      required:
+      - name
+      - description
+      - public
+      additionalProperties: false
+    StudyPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        public:
+          type: boolean
+        shared_with:
+          type: array
+          items:
+            type: string
+          description: Full replacement list of collaborator emails. Visible only to the owner.
+        doi:
+          type: string
+        sboluri:
+          type: string
+        is_owner:
+          type: boolean
+        is_shared_with_me:
+          type: boolean
+          description: The caller is explicitly listed as a collaborator.
+        collaborators:
+          type: array
+          items:
+            type: object
+            properties:
+              username:
+                type: string
+              email:
+                type: string
+            required:
+            - username
+            - email
+      additionalProperties: false
+    Study:
+      description: Only owners can change sharing. shared_with replaces the email list.
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        public:
+          type: boolean
+        shared_with:
+          type: array
+          items:
+            type: string
+          description: Full replacement list of collaborator emails. Visible only to the owner.
+        doi:
+          type: string
+        sboluri:
+          type: string
+        is_owner:
+          type: boolean
+        is_shared_with_me:
+          type: boolean
+          description: The caller is explicitly listed as a collaborator.
+        collaborators:
+          type: array
+          items:
+            type: object
+            properties:
+              username:
+                type: string
+              email:
+                type: string
+            required:
+            - username
+            - email
+      required:
+      - id
+      - name
+      - description
+      - public
+      - shared_with
+      - doi
+      - sboluri
+      - is_owner
+      - is_shared_with_me
+      - collaborators
+    StudyPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Study'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    AssayWrite:
+      type: object
+      properties:
+        study:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        machine:
+          type: string
+        description:
+          type: string
+        temperature:
+          type: number
+          description: Degrees Celsius
+        sboluri:
+          type: string
+      required:
+      - study
+      - name
+      - machine
+      - description
+      - temperature
+      additionalProperties: false
+    AssayPatch:
+      type: object
+      properties:
+        study:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        machine:
+          type: string
+        description:
+          type: string
+        temperature:
+          type: number
+          description: Degrees Celsius
+        sboluri:
+          type: string
+      additionalProperties: false
+    Assay:
+      description: Writes require study ownership.
+      type: object
+      properties:
+        id:
+          type: integer
+        study:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        machine:
+          type: string
+        description:
+          type: string
+        temperature:
+          type: number
+          description: Degrees Celsius
+        sboluri:
+          type: string
+      required:
+      - id
+      - study
+      - name
+      - machine
+      - description
+      - temperature
+      - sboluri
+    AssayPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Assay'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    SampleCreate:
+      type: object
+      properties:
+        assay:
+          type: integer
+        strain:
+          type: array
+          items:
+            type: integer
+          description: Strain IDs for this sample, including consortium members
+        row:
+          type: integer
+        col:
+          type: integer
+        media:
+          type: integer
+          nullable: true
+        vector:
+          type: integer
+          nullable: true
+      required:
+      - assay
+      - strain
+      - row
+      - col
+      additionalProperties: false
+    SampleCreated:
+      type: object
+      properties:
+        id:
+          type: integer
+        assay:
+          type: integer
+        strain:
+          type: array
+          items:
+            type: integer
+          description: Strain IDs for this sample, including consortium members
+        row:
+          type: integer
+        col:
+          type: integer
+        media:
+          type: integer
+          nullable: true
+        vector:
+          type: integer
+          nullable: true
+      required:
+      - id
+      - assay
+      - strain
+      - row
+      - col
+      - media
+      - vector
+    SampleWrite:
+      type: object
+      properties:
+        assay:
+          type: integer
+        strain:
+          type: array
+          items:
+            type: integer
+          description: Strain IDs for this sample, including consortium members
+        row:
+          type: integer
+        col:
+          type: integer
+        media:
+          type: integer
+          nullable: true
+        vector:
+          type: integer
+          nullable: true
+        supplements:
+          type: array
+          items:
+            type: integer
+          description: Set of supplement IDs
+        sboluri:
+          type: string
+      required:
+      - assay
+      - strain
+      - row
+      - col
+      - supplements
+      additionalProperties: false
+    SamplePatch:
+      type: object
+      properties:
+        assay:
+          type: integer
+        strain:
+          type: array
+          items:
+            type: integer
+          description: Strain IDs for this sample, including consortium members
+        row:
+          type: integer
+        col:
+          type: integer
+        media:
+          type: integer
+          nullable: true
+        vector:
+          type: integer
+          nullable: true
+        supplements:
+          type: array
+          items:
+            type: integer
+          description: Set of supplement IDs
+        sboluri:
+          type: string
+      additionalProperties: false
+    Sample:
+      description: strain is an array. Set supplements and sboluri by PATCH after creation.
+      type: object
+      properties:
+        id:
+          type: integer
+        assay:
+          type: integer
+        strain:
+          type: array
+          items:
+            type: integer
+          description: Strain IDs for this sample, including consortium members
+        row:
+          type: integer
+        col:
+          type: integer
+        media:
+          type: integer
+          nullable: true
+        vector:
+          type: integer
+          nullable: true
+        supplements:
+          type: array
+          items:
+            type: integer
+          description: Set of supplement IDs
+        sboluri:
+          type: string
+      required:
+      - id
+      - assay
+      - strain
+      - row
+      - col
+      - media
+      - vector
+      - supplements
+      - sboluri
+    SamplePage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Sample'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    DnaWrite:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        sboluri:
+          type: string
+      required:
+      - name
+      additionalProperties: false
+    DnaPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        sboluri:
+          type: string
+      additionalProperties: false
+    Dna:
+      description: A DNA part used by vectors.
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        sboluri:
+          type: string
+      required:
+      - id
+      - name
+      - sboluri
+    DnaPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Dna'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    MediaWrite:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        sboluri:
+          type: string
+      required:
+      - name
+      - description
+      additionalProperties: false
+    MediaPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        sboluri:
+          type: string
+      additionalProperties: false
+    Media:
+      description: An unused medium can be edited by its owner.
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        sboluri:
+          type: string
+      required:
+      - id
+      - name
+      - description
+      - sboluri
+    MediaPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Media'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    StrainWrite:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        sboluri:
+          type: string
+      required:
+      - name
+      - description
+      additionalProperties: false
+    StrainPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        sboluri:
+          type: string
+      additionalProperties: false
+    Strain:
+      description: Names are globally unique.
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        sboluri:
+          type: string
+      required:
+      - id
+      - name
+      - description
+      - sboluri
+    StrainPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Strain'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    MeasurementWrite:
+      type: object
+      properties:
+        sample:
+          type: integer
+        signal:
+          type: integer
+        value:
+          type: number
+        time:
+          type: number
+          description: Elapsed hours
+      required:
+      - sample
+      - signal
+      - value
+      - time
+      additionalProperties: false
+    MeasurementPatch:
+      type: object
+      properties:
+        sample:
+          type: integer
+        signal:
+          type: integer
+        value:
+          type: number
+        time:
+          type: number
+          description: Elapsed hours
+      additionalProperties: false
+    Measurement:
+      description: One observation. Time is in hours.
+      type: object
+      properties:
+        id:
+          type: integer
+        sample:
+          type: integer
+        signal:
+          type: integer
+        value:
+          type: number
+        time:
+          type: number
+          description: Elapsed hours
+      required:
+      - id
+      - sample
+      - signal
+      - value
+      - time
+    MeasurementPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Measurement'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    SignalWrite:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        color:
+          type: string
+        sboluri:
+          type: string
+      required:
+      - name
+      - description
+      additionalProperties: false
+    SignalPatch:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        color:
+          type: string
+        sboluri:
+          type: string
+      additionalProperties: false
+    Signal:
+      description: Color is lowercased on write.
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+        color:
+          type: string
+        sboluri:
+          type: string
+      required:
+      - id
+      - name
+      - description
+      - color
+      - sboluri
+    SignalPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Signal'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    ChemicalWrite:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        pubchemid:
+          type: integer
+          nullable: true
+        sboluri:
+          type: string
+      required:
+      - name
+      - description
+      additionalProperties: false
+    ChemicalPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        pubchemid:
+          type: integer
+          nullable: true
+        sboluri:
+          type: string
+      additionalProperties: false
+    Chemical:
+      description: Chemical identity for supplements.
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+        pubchemid:
+          type: integer
+          nullable: true
+        sboluri:
+          type: string
+      required:
+      - id
+      - name
+      - description
+      - pubchemid
+      - sboluri
+    ChemicalPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Chemical'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    SupplementWrite:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        chemical:
+          type: integer
+        concentration:
+          type: number
+          description: Moles per litre
+        sboluri:
+          type: string
+      required:
+      - name
+      - chemical
+      - concentration
+      additionalProperties: false
+    SupplementPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        chemical:
+          type: integer
+        concentration:
+          type: number
+          description: Moles per litre
+        sboluri:
+          type: string
+      additionalProperties: false
+    Supplement:
+      description: Concentration is in molar units.
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        chemical:
+          type: integer
+        concentration:
+          type: number
+          description: Moles per litre
+        sboluri:
+          type: string
+      required:
+      - id
+      - name
+      - chemical
+      - concentration
+      - sboluri
+    SupplementPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Supplement'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    VectorWrite:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        dnas:
+          type: array
+          items:
+            type: integer
+        sboluri:
+          type: string
+      required:
+      - name
+      - dnas
+      additionalProperties: false
+    VectorPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        dnas:
+          type: array
+          items:
+            type: integer
+        sboluri:
+          type: string
+      additionalProperties: false
+    Vector:
+      description: dnas is an array of DNA IDs.
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        dnas:
+          type: array
+          items:
+            type: integer
+        sboluri:
+          type: string
+      required:
+      - id
+      - name
+      - dnas
+      - sboluri
+    VectorPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Vector'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    VectorAll:
+      description: Expanded DNA records. Use vector for writes.
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          maxLength: 100
+        dnas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Dna'
+        sboluri:
+          type: string
+      required:
+      - id
+      - name
+      - dnas
+      - sboluri
+    VectorAllPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/VectorAll'
+      required:
+      - count
+      - next
+      - previous
+      - results
+    User:
+      description: Exact lookup for sharing.
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        email:
+          type: string
+      required:
+      - id
+      - username
+      - email
+    UserPage:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          nullable: true
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+      required:
+      - count
+      - next
+      - previous
+      - results

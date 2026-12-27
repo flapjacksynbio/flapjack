@@ -8,201 +8,71 @@ import AnalysisSelection from './AnalysisSelection'
 import api from '../../api'
 import _ from 'lodash'
 
+const filters = [
+  { url: 'study', label: 'Studies' },
+  { url: 'assay', label: 'Assays' },
+  { url: 'vector', label: 'Plasmids' },
+  { url: 'strain', label: 'Chassis' },
+  { url: 'media', label: 'Media' },
+  { url: 'signal', label: 'Signals' },
+]
+
+const summaries = [
+  'Mean Expression',
+  'Max Expression',
+  'Mean Velocity',
+  'Max Velocity',
+  'Alpha',
+  'Rho',
+  'Heatmap',
+  'Induction Curve',
+]
+
 /** Renders the query form for plot creation */
 const Selection = ({ onSubmit }) => {
   const { message } = App.useApp()
   const location = useLocation()
   const history = useHistory()
 
-  // Query
-  const [selectedStudies, setSelectedStudies] = React.useState([])
-  const [selectedAssays, setSelectedAssays] = React.useState([])
-  const [selectedVectors, setSelectedVectors] = React.useState([])
-  const [selectedMedia, setSelectedMedia] = React.useState([])
-  const [selectedStrain, setSelectedStrain] = React.useState([])
-  const [selectedSignals, setSelectedSignals] = React.useState([])
-
+  // Empty filters are unrestricted on the server. Expanding a study into
+  // child IDs would limit it to the first page and replace manual choices.
+  const [selected, setSelected] = React.useState({})
   const [analysisForm] = Form.useForm()
 
-  // Set initial values based on url query parameters
   React.useEffect(() => {
-    const queryString = window.location.search
-    if (queryString) {
-      const urlParams = new URLSearchParams(queryString)
-      const study_id = parseInt(urlParams.get('study'))
-      const assay_id = parseInt(urlParams.get('assay'))
-      const vector_id = parseInt(urlParams.get('vector'))
-      const media_id = parseInt(urlParams.get('media'))
-      const strain_id = parseInt(urlParams.get('strain'))
-      const signal_id = parseInt(urlParams.get('signal'))
-
-      if (study_id) {
-        api
-          .get('study', null, { id: study_id })
-          .then(({ results }) =>
-            results.forEach(({ id, name }) => setSelectedStudies([{ id: +id, name }])),
-          )
-          .catch(() => null)
+    if (!location.search && !location.state) return
+    const params = new URLSearchParams(location.search)
+    let active = true
+    const load = async ({ url, label }) => {
+      const id = Number(params.get(url))
+      let item = location.state && location.state[url]
+      if (!item && id) {
+        try {
+          const { results } = await api.get(url, null, { id })
+          item = results[0]
+        } catch (error) {
+          // Missing and inaccessible records need the same feedback.
+        }
+        if (active && !item) message.error('Could not load the ' + label + ' filter.')
       }
-      if (assay_id) {
-        api
-          .get('assay', null, { id: assay_id })
-          .then(({ results }) =>
-            results.forEach(({ id, name }) => setSelectedAssays([{ id: +id, name }])),
-          )
-          .catch(() => null)
+      if (active && item) {
+        setSelected((current) => ({ ...current, [url]: [item] }))
       }
-      if (vector_id) {
-        api
-          .get('vector', null, { id: vector_id })
-          .then(({ results }) =>
-            results.forEach(({ id, name }) => setSelectedVectors([{ id: +id, name }])),
-          )
-          .catch(() => null)
-      }
-      if (media_id) {
-        api
-          .get('media', null, { id: media_id })
-          .then(({ results }) =>
-            results.forEach(({ id, name }) => setSelectedMedia([{ id: +id, name }])),
-          )
-          .catch(() => null)
-      }
-      if (strain_id) {
-        api
-          .get('strain', null, { id: strain_id })
-          .then(({ results }) =>
-            results.forEach(({ id, name }) => setSelectedStrain([{ id: +id, name }])),
-          )
-          .catch(() => null)
-      }
-      if (signal_id) {
-        api
-          .get('signal', null, { id: signal_id })
-          .then(({ results }) =>
-            results.forEach(({ id, name }) => setSelectedSignals([{ id: +id, name }])),
-          )
-          .catch(() => null)
-      }
-      history.replace({
-        pathname: location.pathname,
-        state: null,
-      })
     }
-    if (location.state) {
-      const { study, assay, vector, media, strain, signal } = location.state
-      if (study) setSelectedStudies([study])
-      if (assay) setSelectedAssays([assay])
-      if (vector) setSelectedVectors([vector])
-      if (media) setSelectedMedia([media])
-      if (strain) setSelectedStrain([strain])
-      if (signal) setSelectedSignals([signal])
-      history.replace({
-        pathname: location.pathname,
-        state: null,
-      })
+    Promise.all(filters.map(load)).then(() => {
+      if (active) history.replace({ pathname: location.pathname, state: null })
+    })
+    return () => {
+      active = false
     }
-  }, [location, history])
+  }, [history, location, message])
 
-  const addSelected = (value, checked, setSelected) => {
-    if (checked) {
-      setSelected((selected) => [...selected.filter(({ id }) => id !== value.id), value])
-    } else {
-      setSelected((selected) => selected.filter(({ id }) => id !== value.id))
-    }
-  }
-
-  // Select a study an all related assays
-  const setStudiesAndChildAssays = async (value, checked) => {
-    addSelected(value, checked, setSelectedStudies)
-    if (!checked) return
-
-    api
-      .get('assay', null, { study: value.id })
-      .then(({ results }) =>
-        results.forEach(({ id, name }) => setAssaysAndChildren({ id: +id, name }, true)),
-      )
-      .catch(() => null)
-  }
-
-  const url_to_setter = {
-    vector_in_assay: setSelectedVectors,
-    strain_in_assay: setSelectedStrain,
-    media_in_assay: setSelectedMedia,
-    signal_in_assay: setSelectedSignals,
-  }
-
-  // Set an assay and all related vectors, strains, media and signals
-  const setAssaysAndChildren = async (value, checked) => {
-    addSelected(value, checked, setSelectedAssays)
-    if (!checked) return
-
-    Object.entries(url_to_setter).forEach(([url, setter]) => {
-      api
-        .get(url, null, { id: value.id })
-        .then(({ results }) =>
-          results.reduce((acc, { id, name }) => ({ ...acc, [id]: { id, name } }), {}),
-        )
-        .then((res) =>
-          setter((selected) => [
-            ...selected.filter(({ id }) => !res[id]),
-            ...Object.values(res),
-          ]),
-        )
-        .catch(() => null)
+  const toggle = (url, value, checked) => {
+    setSelected((current) => {
+      const others = (current[url] || []).filter(({ id }) => id !== value.id)
+      return { ...current, [url]: checked ? [...others, value] : others }
     })
   }
-
-  const queryFields = [
-    {
-      url: 'study',
-      label: 'studies',
-      header: 'Studies',
-      selected: selectedStudies,
-      _selectedSetter: setSelectedStudies,
-      setSelected: setStudiesAndChildAssays,
-    },
-    {
-      url: 'assay',
-      label: 'assays',
-      header: 'Assays',
-      selected: selectedAssays,
-      _selectedSetter: setSelectedAssays,
-      setSelected: setAssaysAndChildren,
-    },
-    {
-      url: 'vector',
-      label: 'Plasmids',
-      header: 'Plasmids',
-      selected: selectedVectors,
-      _selectedSetter: setSelectedVectors,
-      setSelected: (value, checked) => addSelected(value, checked, setSelectedVectors),
-    },
-    {
-      url: 'strain',
-      label: 'Chassis',
-      header: 'Chassis',
-      selected: selectedStrain,
-      _selectedSetter: setSelectedStrain,
-      setSelected: (value, checked) => addSelected(value, checked, setSelectedStrain),
-    },
-    {
-      url: 'media',
-      label: 'Media',
-      header: 'Media',
-      selected: selectedMedia,
-      _selectedSetter: setSelectedMedia,
-      setSelected: (value, checked) => addSelected(value, checked, setSelectedMedia),
-    },
-    {
-      url: 'signal',
-      label: 'Signals',
-      header: 'Signals',
-      selected: selectedSignals,
-      _selectedSetter: setSelectedSignals,
-      setSelected: (value, checked) => addSelected(value, checked, setSelectedSignals),
-    },
-  ]
 
   // Plot Options
   const [normalize, setNormalize] = React.useState('None')
@@ -241,12 +111,12 @@ const Selection = ({ onSubmit }) => {
     },
   ]
 
-  const renderClear = (selected, setter) => (
+  const renderClear = (url) => (
     <Button
-      disabled={!selected.length}
+      disabled={!(selected[url] || []).length}
       onClick={(e) => {
         e.stopPropagation()
-        setter([])
+        setSelected((current) => ({ ...current, [url]: [] }))
       }}
       size="small"
       danger
@@ -256,17 +126,13 @@ const Selection = ({ onSubmit }) => {
   )
 
   const onPlot = async () => {
-    let form = {
-      study: selectedStudies.map(({ id }) => id),
-      assay: selectedAssays.map(({ id }) => id),
-      vector: selectedVectors.map(({ id }) => id),
-      strain: selectedStrain.map(({ id }) => id),
-      media: selectedMedia.map(({ id }) => id),
-      signal: selectedSignals.map(({ id }) => id),
-    }
+    const form = {}
+    filters.forEach(({ url }) => {
+      form[url] = (selected[url] || []).map(({ id }) => id)
+    })
 
-    if (!Object.values(form).some((val) => val.length)) {
-      message.warning('Please select data to plot.')
+    if (!filters.some(({ url }) => url !== 'signal' && form[url].length)) {
+      message.warning('Select a study, assay, plasmid, chassis or medium to plot.')
       return
     }
 
@@ -281,17 +147,37 @@ const Selection = ({ onSubmit }) => {
         }
         return { ...acc, [key]: value }
       }, {})
-    } catch {
+    } catch (error) {
       // Plotting anyway sent a request with the analysis silently dropped, so
       // the warning said the input was wrong while the chart appeared without it.
       message.warning('Please fill the fields in the analysis form.')
       return
     }
 
-    if (analysisValues && analysisValues.type !== 'None') form.analysis = analysisValues
+    const { type, analyte1, analyte2, ref_signal } = analysisValues
+    if (type === 'Heatmap' && analyte1 === analyte2) {
+      message.warning('Choose two different chemicals for a heatmap.')
+      return
+    }
+    if (normalize !== 'None' && summaries.includes(type)) {
+      message.warning(
+        'Set Normalize to None. This analysis returns one value per sample and signal.',
+      )
+      return
+    }
+    if (ref_signal && form.signal.length && !form.signal.includes(ref_signal)) {
+      message.warning(
+        'Include the reference signal in Signals or clear the signal filter.',
+      )
+      return
+    }
+    if (type !== 'None') form.analysis = analysisValues
 
     onSubmit(form)
   }
+
+  // Finish restoring a linked query before allowing edits or submission.
+  if (location.search || location.state) return <p>Loading query…</p>
 
   return (
     <Layout>
@@ -306,14 +192,24 @@ const Selection = ({ onSubmit }) => {
               key: '1',
               label: 'Query',
               children: (
-                <Collapse
-                  items={queryFields.map((field) => ({
-                    key: field.label,
-                    label: field.header,
-                    extra: renderClear(field.selected, field._selectedSetter),
-                    children: <ProviderSelection {...field} />,
-                  }))}
-                />
+                <>
+                  <p>Leave a filter empty to include all matching records.</p>
+                  <Collapse
+                    items={filters.map(({ url, label }) => ({
+                      key: url,
+                      label,
+                      extra: renderClear(url),
+                      children: (
+                        <ProviderSelection
+                          url={url}
+                          label={label}
+                          selected={selected[url] || []}
+                          setSelected={(value, checked) => toggle(url, value, checked)}
+                        />
+                      ),
+                    }))}
+                  />
+                </>
               ),
             },
             {

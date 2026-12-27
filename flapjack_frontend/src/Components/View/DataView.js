@@ -9,56 +9,75 @@ import apiWebSocket from '../../api/apiWebSocket'
 import './View.scss'
 
 /**
- * Renderer for new View tab
+ * Manage one plot request at a time for a viewer tab.
  * @param {object} props
  * @param {string} props.title Tab title
  * @param {function(string)} props.onRename Function to change tab title
- * @param {object} props.plotData Contains data for showing a plotly plot
+ * @param {string} props.plotId Redux tab ID
+ * @param {object} props.plotData Plotly figure, or an empty object after an empty query
  * @param {function(plotId, plotData)} props.addPlot Function for creating a new plot and storing it in Redux store
  */
 const DataView = ({ title, onRename, plotData, plotId, addPlot }) => {
   const { message } = App.useApp()
   const [loadingData, setLoadingData] = React.useState(null)
 
-  const onPlot = (values) => {
-    createWebsocket(values)
+  const active = React.useRef(null)
+
+  const cancelPlot = () => {
+    const request = active.current
+    active.current = null
+    if (request && request.socket) request.socket.close()
   }
 
-  // Request plot data to backend via websocjets
-  const createWebsocket = (values) => {
-    apiWebSocket.connect('plot/plot', {
-      onConnect(event, socket) {
-        // Initialize progress bar
-        setLoadingData(0)
-        // Send plot parameters to backend
-        socket.send(JSON.stringify({ type: 'plot', parameters: values }))
-      },
-      onReceiveHandlers: {
-        // Update progress bar
-        progress_update: (message) => setLoadingData(message.data.progress),
-        // Create a plot with received data
-        plot_data: ({ data }, event, socket) => {
-          if (!data.figure) {
-            addPlot(plotId, {})
-            setLoadingData(null)
-          } else {
-            const figure = JSON.parse(data.figure)
-            setLoadingData(null)
-            if (figure && figure.data) {
-              addPlot(plotId, figure)
-            } else {
-              addPlot(plotId, {})
-            }
+  React.useEffect(() => cancelPlot, [])
+
+  const onPlot = async (values) => {
+    cancelPlot()
+    // Token lookup is asynchronous, so a newer plot can start before
+    // connect even returns the previous socket.
+    const request = {}
+    active.current = request
+    setLoadingData(0)
+
+    const fail = () => {
+      if (active.current !== request) return
+      cancelPlot()
+      setLoadingData(null)
+      message.error('There was an error processing the data.')
+    }
+
+    try {
+      request.socket = await apiWebSocket.connect('plot/plot', {
+        onConnect(event, socket) {
+          if (active.current === request) {
+            socket.send(JSON.stringify({ type: 'plot', parameters: values }))
           }
-          socket.close()
         },
-      },
-      onError(event, socket) {
-        message.error('There was an error processing the data.')
-        setLoadingData(null)
-        socket.close()
-      },
-    })
+        onReceiveHandlers: {
+          progress_update: ({ data }) => {
+            if (active.current === request) setLoadingData(data.progress)
+          },
+          plot_data: ({ data }) => {
+            if (active.current !== request) return
+            let figure
+            try {
+              figure = data.figure && JSON.parse(data.figure)
+            } catch (error) {
+              fail()
+              return
+            }
+            cancelPlot()
+            setLoadingData(null)
+            addPlot(plotId, figure && figure.data ? figure : {})
+          },
+        },
+        onError: fail,
+        onClose: fail,
+      })
+      if (active.current !== request) request.socket.close()
+    } catch (error) {
+      fail()
+    }
   }
 
   const renderPlot = () => {
