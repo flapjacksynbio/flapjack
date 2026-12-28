@@ -133,8 +133,8 @@ Open `<ws_api><relative-path>?token=<encoded-access>`. Send JSON text frames, ex
 | --- | --- | --- |
 | `registry/measurements` | `measurements` | One `measurements` |
 | `registry/measurements` | `upload` | One `upload` with success or error |
-| `analysis/analysis` | `analysis` | Zero or more `progress_update`, then `finished` |
-| `plot/plot` | `plot` | Zero or more `progress_update`, then `plot_data` |
+| `analysis/analysis` | `analysis` | Zero or more `progress_update`, then `finished`, or an `error` for invalid options |
+| `plot/plot` | `plot` | Zero or more `progress_update`, then `plot_data`, or an `error` for invalid options |
 | `registry/upload` | `init_upload` | Interactive exchange ending in `creation_done` or `error` |
 
 ### Query and decode measurements
@@ -204,8 +204,9 @@ Summary functions are `Mean Expression`, `Max Expression`, `Alpha` or `Rho`. Pas
 
 - Except for velocity variants, analyses apply background correction first and exclude samples with no vector from the output. Controls are matched by assay and medium IDs. Vector-free, strain-free wells supply the medium baseline for biomass. All vector-free wells supply the other baseline. Use aligned time grids. Missing control sets can result in zero subtraction.
 - Set `biomass_signal` to identify biomass. Rate and ratiometric methods fetch this signal separately. Provide positive biomass with overlapping time points. `remove_data` defaults to false. When true, `bg_correction` scales the control standard deviation and `min_biomass` sets a biomass floor (both default 0). Filtering can remove the prefix through the last rejected point.
-- Use `smoothing_type: "savgol"` and odd integer `pre_smoothing` and `post_smoothing` windows (default 21 each, use 3 for a short series). Provide more observations than either window, including after time alignment. The velocity derivative uses unit sample spacing. Interpret it as per hour only with hourly sampling. See the [smoothing limitations](../analysis-smoothing-report.md).
-- Server defaults are `degr=0`, `eps_L=1e-7`, `eps=0.01`, `n_gaussians=20`, `ndt=2`. Growth fits need enough positive measurements spanning the growth phase. Treat nulls and empty output as missing results.
+- For velocity and indirect rates, including indirect kymographs, use `smoothing_type: "savgol"`. Both widths default to 21. Set `pre_smoothing` to an integer of at least 3 and `post_smoothing` to a nonnegative integer. Final widths 0, 1 and 2 skip the final pass. Active even widths round up, so 4 uses a window of 5.
+- Each series must have more points than either requested width. For indirect rates the overlap with biomass excludes the upper endpoint and must still fit both active windows after rounding. Short series yield no rows. Try 3 for each width with at least four aligned observations. Velocity uses unit sample spacing. Interpret it as per hour only with hourly sampling. See the [smoothing limitations](../analysis-smoothing-report.md).
+- Server defaults are `degr=0`, `eps_L=1e-7`, `eps=0.01`, `n_gaussians=20`, `ndt=2`. Use a positive integer for `n_gaussians`. Growth fits need enough positive measurements spanning the growth phase. Treat nulls and empty output as missing results.
 
 ## Request a plot
 
@@ -221,7 +222,19 @@ Omit `analysis` for raw measurements. To plot computed results include the same 
 | `plot` | `Mean`, `Mean +/- std`, `All data points` |
 | `normalize` | `None`, `Temporal Mean`, `Mean/std`, `Min/Max` |
 
-Use `None` for summary analyses. Avoid normalizing flat signals. For sparse data choose `All data points` on time series. Group by Signal when comparing channels, especially for summaries. Mean time series interpolate on a 0.1 hour grid. Bars use group means and standard deviations. Heatmaps and kymographs scale by their maximum when possible.
+| Analysis | Display | Normalize |
+| --- | --- | --- |
+| Raw, Velocity, any Expression Rate | Time series with any of the three plot modes | Any |
+| Mean or Max Expression, Mean or Max Velocity, Alpha, Rho | Bars with group mean and sample standard deviation | None |
+| Induction Curve | Any of the three plot modes | None |
+| Heatmap | Cell means scaled by the maximum when possible | None |
+| Kymograph | Cell means scaled by the maximum when possible | Any, applied before binning |
+
+The viewer restores your choices when you return to a chart that supports them. For compatibility the API accepts all three `plot` values for bars and grids. Their display is fixed. With one observation a bar has no defined sample deviation. Avoid normalizing flat signals. For sparse data choose `All data points` on time series. Mean time series interpolate on a 0.1 hour grid.
+
+Group by Signal when comparing channels, especially for summaries. Mean time series grouped by two other metadata fields keep signals separate by ID. Grouping by name can still pool distinct IDs with identical labels.
+
+Both sockets report option validation failures with a terminal frame such as `{"type":"error","data":"Set pre_smoothing to an integer of at least 3."}`. Correct the option before submitting again. See [errors and recovery](_errors.md).
 
 Plot progress is nested in `data.progress`. Wait for `{"type":"plot_data","data":{"figure":"..."}}`. An empty string means no figure. Otherwise parse the string as Plotly JSON with `data` and `layout`. The Python client does this for you.
 

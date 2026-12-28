@@ -39,7 +39,7 @@ channels:
         bindingVersion: 0.1.0
   Analysis:
     address: /ws/analysis/analysis
-    description: Analyze → zero or more SampleResult frames → Finished. Collect every result.
+    description: Analyze → zero or more SampleResult frames → Finished. InvalidOptions ends a rejected request.
     messages:
       Analyze:
         $ref: '#/components/messages/Analyze'
@@ -47,6 +47,8 @@ channels:
         $ref: '#/components/messages/SampleResult'
       Finished:
         $ref: '#/components/messages/Finished'
+      InvalidOptions:
+        $ref: '#/components/messages/InvalidOptions'
     bindings:
       ws:
         method: GET
@@ -61,7 +63,7 @@ channels:
         bindingVersion: 0.1.0
   Plots:
     address: /ws/plot/plot
-    description: Plot → zero or more PlotProgress frames → Figure.
+    description: Plot → zero or more PlotProgress frames → Figure. InvalidOptions ends a rejected request.
     messages:
       Plot:
         $ref: '#/components/messages/Plot'
@@ -69,6 +71,8 @@ channels:
         $ref: '#/components/messages/PlotProgress'
       Figure:
         $ref: '#/components/messages/Figure'
+      InvalidOptions:
+        $ref: '#/components/messages/InvalidOptions'
     bindings:
       ws:
         method: GET
@@ -143,6 +147,7 @@ operations:
     messages:
     - $ref: '#/channels/Analysis/messages/SampleResult'
     - $ref: '#/channels/Analysis/messages/Finished'
+    - $ref: '#/channels/Analysis/messages/InvalidOptions'
   sendPlots:
     action: send
     channel:
@@ -156,6 +161,7 @@ operations:
     messages:
     - $ref: '#/channels/Plots/messages/PlotProgress'
     - $ref: '#/channels/Plots/messages/Figure'
+    - $ref: '#/channels/Plots/messages/InvalidOptions'
   sendUpload:
     action: send
     channel:
@@ -293,6 +299,25 @@ components:
         - data
         - error
         additionalProperties: false
+    InvalidOptions:
+      name: InvalidOptions
+      description: Terminal analysis or plot option error. Correct the options before resubmitting.
+      payload:
+        type: object
+        properties:
+          type:
+            type: string
+            const: error
+          data:
+            type: string
+        required:
+        - type
+        - data
+        additionalProperties: false
+      examples:
+      - payload:
+          type: error
+          data: Set pre_smoothing to an integer of at least 3.
     Analyze:
       name: Analyze
       payload:
@@ -710,6 +735,7 @@ components:
           minimum: 3
           default: 21
         post_smoothing:
+          description: Values 0, 1 and 2 skip the final smoothing pass.
           type: integer
           minimum: 0
           default: 21
@@ -725,6 +751,7 @@ components:
           default: 0.01
         n_gaussians:
           type: integer
+          minimum: 1
           default: 20
         analyte:
           type: integer
@@ -852,8 +879,8 @@ components:
         then:
           required:
           - biomass_signal
-      description: See index.html.md for controls, result columns and time requirements. Use odd Savitzky-Golay
-        windows below the available point count.
+      description: See index.html.md for controls, result columns and time requirements. Savitzky-Golay windows must
+        be smaller than the original series. Active even widths round up to the next odd width.
     PlotAnalysis:
       type: object
       properties:
@@ -901,6 +928,7 @@ components:
           minimum: 3
           default: 21
         post_smoothing:
+          description: Values 0, 1 and 2 skip the final smoothing pass.
           type: integer
           minimum: 0
           default: 21
@@ -916,6 +944,7 @@ components:
           default: 0.01
         n_gaussians:
           type: integer
+          minimum: 1
           default: 20
         analyte:
           type: integer
@@ -1043,8 +1072,8 @@ components:
         then:
           required:
           - biomass_signal
-      description: See index.html.md for controls, result columns and time requirements. Use odd Savitzky-Golay
-        windows below the available point count.
+      description: See index.html.md for controls, result columns and time requirements. Savitzky-Golay windows must
+        be smaller than the original series. Active even widths round up to the next odd width.
     AnalysisQuery:
       type: object
       properties:
@@ -1187,6 +1216,10 @@ components:
         all.
     PlotOptions:
       type: object
+      description: >-
+        Leave normalize at None for bars, heatmaps and induction curves. The plot setting
+        controls time series and induction curves. Bars always show group means and sample
+        standard deviations. Heatmaps and kymographs always use cell means.
       properties:
         normalize:
           type: string
