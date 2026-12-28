@@ -6,7 +6,8 @@ from channels.db import database_sync_to_async
 from channels.exceptions import DenyConnection
 from channels.generic.websocket import AsyncWebsocketConsumer
 from . import plotting
-from analysis.analysis import Analysis 
+from analysis.analysis import Analysis
+from analysis.options import OptionError
 from analysis.util import *
 from registry.util import get_samples, get_measurements
 from registry.models import Signal, Chemical
@@ -28,6 +29,26 @@ group_fields = {
     'Media': 'Media',
     'Supplement': 'Supplement',
 }
+
+
+def validate_plot_options(options, analysis):
+    if not isinstance(options, dict):
+        raise OptionError('Provide plotOptions for this plot.')
+    for field in ('subplots', 'markers'):
+        if options.get(field) not in tuple(group_fields):
+            raise OptionError(f'Choose {field} from {", ".join(group_fields)}.')
+    if options.get('plot') not in ('Mean', 'Mean +/- std', 'All data points'):
+        raise OptionError('Set plot to Mean, Mean +/- std or All data points.')
+    normalize = options.get('normalize')
+    if normalize not in ('None', 'Temporal Mean', 'Min/Max', 'Mean/std'):
+        raise OptionError('Set normalize to None, Temporal Mean, Min/Max or Mean/std.')
+    if analysis:
+        properties = plotting.plot_properties.get(analysis.analysis_type)
+        if not properties:
+            raise OptionError('Use the analysis socket for Background Correct.')
+        if properties['plot_type'] in ('bar', 'heatmap', 'induction') and normalize != 'None':
+            raise OptionError('Set normalize to None for a summary analysis.')
+
 
 @database_sync_to_async
 def fetch_measurements(params, signals, user):
@@ -266,8 +287,15 @@ class PlotConsumer(AsyncWebsocketConsumer):
 
     async def generate_data(self, event):
         params = event['params']
-        plot_options = params['plotOptions']
+        plot_options = params.get('plotOptions')
         signals = params.get('signal')
+        analysis_params = params.get('analysis')
+        try:
+            analysis = Analysis(analysis_params, signals) if analysis_params else None
+            validate_plot_options(plot_options, analysis)
+        except OptionError as error:
+            await self.send(text_data=json.dumps({'type': 'error', 'data': str(error)}))
+            return
         df = await fetch_measurements(params, signals, self.user)
         if df is not None and not df.empty:
             # Default axis labels for raw measurements
@@ -278,17 +306,16 @@ class PlotConsumer(AsyncWebsocketConsumer):
             plot_type = 'timeseries'
 
             # Run analysis if selected
-            analysis_params = params.get('analysis')
-            if analysis_params:
+            if analysis:
                 # What analysis to run
-                analysis_type = analysis_params['type']
+                analysis_type = analysis.analysis_type
 
                 # Set up the properties of the plot
                 xlabel, ylabel = plotting.plot_properties[analysis_type]['axis_labels']
                 plot_type = plotting.plot_properties[analysis_type]['plot_type']
                 
                 # Is this a kymograph or induction curve or other nested analysis?
-                analysis_function = analysis_params.get('function')
+                analysis_function = analysis.function
                 if analysis_function:
                     # If so, use the data column for that analysis
                     ycolumn = plotting.plot_properties[analysis_function]['data_column']
@@ -300,7 +327,6 @@ class PlotConsumer(AsyncWebsocketConsumer):
                     ycolumn = plotting.plot_properties[analysis_type]['data_column']
 
                 # Analyze the data
-                analysis = Analysis(analysis_params, signals)
                 df = await self.run_analysis(df, analysis)
 
             # Normalize the data if required
@@ -311,12 +337,12 @@ class PlotConsumer(AsyncWebsocketConsumer):
                 df = normalize_data(df, normalize, ycolumn)
 
             # Correct axis labels for heatmap and kymograph
-            if plot_type == 'heatmap':
+            if not df.empty and plot_type == 'heatmap':
                 xlabel = 'Concentration ' + await get_chemical_name(analysis.chemical_id1) + ' (M)'
                 ylabel = 'Concentration ' + await get_chemical_name(analysis.chemical_id2) + ' (M)'
-            elif plot_type == 'kymograph':
+            elif not df.empty and plot_type == 'kymograph':
                 xlabel = 'Concentration ' + await get_chemical_name(analysis.chemical_id) + ' (M)'
-            elif plot_type == 'induction':
+            elif not df.empty and plot_type == 'induction':
                 xlabel = 'Concentration ' + await get_chemical_name(analysis.chemical_id) + ' (M)'
 
             # Plot figure

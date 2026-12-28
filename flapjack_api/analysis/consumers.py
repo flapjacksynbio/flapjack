@@ -5,7 +5,8 @@ import asyncio
 from channels.db import database_sync_to_async
 from channels.exceptions import DenyConnection
 from channels.generic.websocket import AsyncWebsocketConsumer
-from analysis.analysis import Analysis 
+from analysis.analysis import Analysis
+from analysis.options import OptionError
 from analysis.util import *
 from registry.util import get_samples, get_measurements
 from plotly.subplots import make_subplots
@@ -52,11 +53,14 @@ class AnalysisConsumer(AsyncWebsocketConsumer):
 
     async def generate_data(self, event):
         params = event['params']
-        analysis_params = params['analysis']
         signals = params.get('signal')
+        try:
+            analysis = Analysis(params.get('analysis'), signals)
+        except OptionError as error:
+            await self.send(text_data=json.dumps({'type': 'error', 'data': str(error)}))
+            return
         df = await fetch_measurements(params, signals, self.user)
-        if analysis_params and not df.empty:
-            analysis = Analysis(analysis_params, signals)
+        if not df.empty:
             await self.run_analysis(df, analysis)
         # Empty queries also terminate here, without any progress frames.
         await self.send(text_data=json.dumps({

@@ -6,6 +6,7 @@ from registry.models import *
 from registry.util import *
 from analysis.util import *
 from . import inverse
+from .options import OptionError, integer, number, smoothing_widths, validate_method
 from scipy.interpolate import interp1d, UnivariateSpline
 from scipy.signal import medfilt, savgol_filter
 # Only the lowess smoother, not statsmodels.api: the full API imports
@@ -60,6 +61,10 @@ class Analysis:
     """
 
     def __init__(self, params, signals):
+        if (not isinstance(params, dict) or not isinstance(params.get('type'), str)
+                or params['type'] not in remove_background):
+            raise OptionError('Choose a supported analysis type.')
+        validate_method(params, signals)
         self.set_params(params)
         self.signals = signals
         # Functions to call for particular analysis types
@@ -86,17 +91,17 @@ class Analysis:
         self.analysis_type = params['type']
         self.density_name = params.get('biomass_signal')
         self.ref_name = params.get('ref_signal')
-        self.bg_std_devs = float(params.get('bg_correction', 0))
-        self.min_density = float(params.get('min_biomass', 0))
-        self.n_doubling_times = float(params.get('ndt', 2))
+        self.bg_std_devs = number(params, 'bg_correction', 0)
+        self.min_density = number(params, 'min_biomass', 0)
+        self.n_doubling_times = number(params, 'ndt', 2)
         self.remove_data = bool(params.get('remove_data', False))
         self.smoothing_type = params.get('smoothing_type', 'savgol')
-        self.smoothing_param1 = int(params.get('pre_smoothing', 21))
-        self.smoothing_param2 = int(params.get('post_smoothing', 21))
-        self.degr = float(params.get('degr', 0.))
-        self.eps_L = float(params.get('eps_L', 1e-7))
-        self.n_gaussians = int(params.get('n_gaussians', 20))
-        self.eps = float(params.get('eps', 0.01))
+        self.smoothing_param1, self.smoothing_param2 = smoothing_widths(
+            params, self.smoothing_type)
+        self.degr = number(params, 'degr', 0.)
+        self.eps_L = number(params, 'eps_L', 1e-7)
+        self.n_gaussians = integer(params, 'n_gaussians', 20, 1)
+        self.eps = number(params, 'eps', 0.01)
         self.chemical_id = params.get('analyte', None)
         self.chemical_id1 = params.get('analyte1', None)
         self.chemical_id2 = params.get('analyte2', None)
@@ -326,6 +331,8 @@ class Analysis:
         print(self.smoothing_param1, self.smoothing_param2, flush=True)
         density_df = get_biomass(df, self.density_name)
         density_df = self.bg_correct(density_df)
+        if density_df.empty:
+            return pd.DataFrame()
 
         result = pd.DataFrame()
         rows = []
@@ -383,6 +390,11 @@ class Analysis:
                     tmin = max(time.min(), density_time.min())
                     tmax = min(time.max(), density_time.max())
                     time = time[ (time>=tmin) & (time<tmax)]
+
+                    # Alignment excludes the upper endpoint and can leave
+                    # fewer points than either rounded window requires.
+                    if len(time) < max(2, _w1 or 0, _w2 or 0):
+                        continue
 
                     # Reslice data to new time range
                     data = data[ (data.Time>=tmin) & (data.Time<tmax) ]
@@ -592,6 +604,8 @@ class Analysis:
     def mean_velocity(self, df):
         """Return the mean velocity per sample and signal name."""
         df = self.velocity(df)
+        if df.empty:
+            return df
         agg = {}
         for column_name in df.columns:
             if column_name!='Sample' and column_name!='Signal':
@@ -604,6 +618,8 @@ class Analysis:
     def max_velocity(self, df):
         """Return the maximum velocity per sample and signal name."""
         df = self.velocity(df)
+        if df.empty:
+            return df
         agg = {}
         for column_name in df.columns:
             if column_name!='Sample' and column_name!='Signal':
