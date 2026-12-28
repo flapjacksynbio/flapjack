@@ -24,6 +24,84 @@ paths:
                   type: string
         default:
           $ref: '#/components/responses/Error'
+  /bulk_export/:
+    get:
+      operationId: bulkExport
+      summary: Download one page of visible measurements in ascending ID order
+      description: Use next_after or the X-Next-After header with unchanged filters. Each CSV page includes a header. JSONL has one BulkReading object per line.
+      parameters:
+        - {name: study, in: query, schema: {type: integer, minimum: 1}}
+        - {name: assay, in: query, schema: {type: integer, minimum: 1}}
+        - {name: sample, in: query, schema: {type: integer, minimum: 1}}
+        - {name: strain, in: query, schema: {type: integer, minimum: 1}}
+        - {name: vector, in: query, schema: {type: integer, minimum: 1}}
+        - {name: signal, in: query, schema: {type: integer, minimum: 1}}
+        - {name: time_min, in: query, schema: {type: number}, description: Inclusive hours}
+        - {name: time_max, in: query, schema: {type: number}, description: Inclusive hours}
+        - {name: after, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 5000, default: 5000}}
+        - {name: format, in: query, schema: {type: string, enum: [json, csv, jsonl], default: json}}
+      responses:
+        '200':
+          description: One page. Absence of the cursor header means the last page.
+          headers:
+            X-Next-After:
+              schema: {type: integer}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results, next_after]
+                properties:
+                  next_after: {type: integer, nullable: true}
+                  results: {type: array, items: {$ref: '#/components/schemas/BulkReading'}}
+            text/csv:
+              schema: {type: string}
+            application/x-ndjson:
+              schema: {type: string}
+        default:
+          $ref: '#/components/responses/Error'
+  /bulk_import/:
+    post:
+      operationId: bulkImport
+      summary: Validate or atomically append measurements to an owned assay
+      description: Coordinates identify samples. All signal IDs and new sample references must be owned. Duplicate coordinate, signal and time combinations reject the batch. Each request commits independently.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [assay, rows]
+              properties:
+                assay: {type: integer, minimum: 1}
+                dry_run: {type: boolean, default: false}
+                rows:
+                  type: array
+                  minItems: 1
+                  maxItems: 5000
+                  items: {$ref: '#/components/schemas/BulkReading'}
+      responses:
+        '200':
+          description: Dry run. Predicted counts only.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BulkSummary'}
+        '201':
+          description: Committed counts and IDs in input order.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BulkSummary'
+                  - type: object
+                    required: [sample_ids, measurement_ids]
+                    properties:
+                      sample_ids: {type: array, items: {type: integer}}
+                      measurement_ids: {type: array, items: {type: integer}}
+        default:
+          $ref: '#/components/responses/Error'
   /info/:
     get:
       operationId: discover
@@ -2014,6 +2092,38 @@ components:
             type: object
             additionalProperties: true
   schemas:
+    BulkReading:
+      type: object
+      additionalProperties: false
+      required: [row, col, signal_id, time, value]
+      properties:
+        measurement_id: {type: integer, readOnly: true}
+        study_id: {type: integer, readOnly: true}
+        assay_id: {type: integer, readOnly: true}
+        sample_id: {type: integer, readOnly: true}
+        row: {type: integer, minimum: 0}
+        col: {type: integer, minimum: 0}
+        vector_id: {type: integer, minimum: 1, nullable: true}
+        vector_name:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: Without a vector ID this creates a named DNA and vector per new sample.
+        media_id: {type: integer, minimum: 1, nullable: true}
+        strain_ids: {type: array, items: {type: integer, minimum: 1}}
+        supplement_ids: {type: array, items: {type: integer, minimum: 1}}
+        signal_id: {type: integer, minimum: 1}
+        signal_name: {type: string, readOnly: true}
+        time: {type: number, format: double, description: Hours}
+        value: {type: number, format: double}
+    BulkSummary:
+      type: object
+      required: [dry_run, measurements_created, samples_created, vectors_created]
+      properties:
+        dry_run: {type: boolean}
+        measurements_created: {type: integer}
+        samples_created: {type: integer}
+        vectors_created: {type: integer}
     StudyWrite:
       type: object
       properties:

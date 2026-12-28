@@ -1,6 +1,6 @@
 # Flapjack API guide
 
-Use HTTP to authenticate, find IDs and edit the registry. Use WebSockets for bulk observations, instrument files, analysis and Plotly figures. All examples use the current Django routes. Examples with numeric IDs assume those records already exist. Discover IDs on the target instance before writing.
+Use HTTP to authenticate, edit the registry and transfer measurement tables. Use WebSockets for bulk observations, instrument files, analysis and Plotly figures. All examples use the current Django routes. Examples with numeric IDs assume those records already exist. Discover IDs on the target instance before writing.
 
 | For | Start here |
 | --- | --- |
@@ -124,6 +124,43 @@ print(api.measurements(**query)["Measurement"])
 ```
 
 To attach a chemical, create a chemical and supplement, then PATCH the sample with `{"supplements":[42]}` using the actual supplement ID. Relationship arrays replace the current set. Use the chemical ID for analysis.
+
+## Bulk measurement transfers
+
+Use these authenticated HTTP endpoints for tabular datasets. Existing WebSocket analysis and instrument import formats still work. Each record holds **one measurement**. For a time series repeat the sample coordinates for each signal and time.
+
+### Download
+
+`GET /api/bulk_export/?assay=3&limit=5000` returns a JSON object with `results` and `next_after`. Results are ordered by increasing measurement ID. Set `after` to the returned cursor until `next_after` is null. Keep filters unchanged between requests. Each page is a fresh query, so avoid editing the source during a transfer.
+
+- Combine scalar ID filters `study`, `assay`, `sample`, `vector`, `strain`, `signal` and inclusive `time_min`, `time_max` in hours. With no filters the export covers all owned, shared and public studies visible to the authenticated user.
+- Use `limit` from 1 to 5000 (default 5000). For `format=csv` or `format=jsonl`, follow the `X-Next-After` response header until absent. Each CSV page has its own header. HTTP gzip is negotiated automatically.
+- Columns are `measurement_id, study_id, assay_id, sample_id, row, col, vector_id, vector_name, media_id, strain_ids, supplement_ids, signal_id, signal_name, time, value`. Strain and supplement IDs are arrays, represented as JSON lists in CSV. Missing vector and medium fields are null in JSON and empty in CSV. Treat CSV names as text when opening in spreadsheets.
+
+### Upload
+
+`POST /api/bulk_import/` accepts 1–5000 rows as JSON. Use an existing assay you own. Example for an endpoint dataset:
+
+```json
+{
+  "assay": 3,
+  "dry_run": true,
+  "rows": [
+    {"row": 1, "col": 1, "signal_id": 4, "time": 0, "value": 0.25, "vector_name": "Example"}
+  ]
+}
+```
+
+- Required row fields are nonnegative integer `row` and `col`, an owned `signal_id`, and finite `time` and `value`. Optional sample metadata includes `vector_id`, `vector_name`, `media_id`, `strain_ids` and `supplement_ids`. Use owned IDs for new samples. Source measurement, study, assay and sample IDs and signal names are ignored. Remap reference IDs before moving data between installations.
+- Coordinates identify one sample within the destination assay. Use consistent metadata for each sample. An existing vector ID reuses that vector. A name alone creates a DNA entry and vector per new sample, even if names repeat. Existing samples must be unambiguous and match supplied metadata. No existing metadata is updated.
+- Validation with `dry_run: true` returns 200 and predicted counts without writes. Omit it or set false to commit. A 201 response includes `dry_run`, `measurements_created`, `samples_created`, `vectors_created`, plus `sample_ids` and `measurement_ids` in input order.
+- A duplicate (coordinates, signal, time), invalid field or conflicting metadata rejects the entire request with 400. An inaccessible destination returns 404. Each request commits independently. After interruption, check the destination before resending any unconfirmed batch. Preserve the original coordinates when resuming.
+
+```python
+for frame in api.iter_measurements(assay=source_id, batch_size=1000):
+    api.bulk_import(destination_id, frame)
+api.bulk_export(assay=destination_id, filename="copy.csv")
+```
 
 ## WebSocket conventions
 

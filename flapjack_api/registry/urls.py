@@ -2,7 +2,7 @@ from rest_framework import routers
 from django.conf import settings
 from django.conf.urls import url, include
 from django.conf.urls.static import static
-from . import views
+from . import views, bulk
 
 router = routers.DefaultRouter()
 router.register(r'study', views.StudyViewSet, basename='study')
@@ -26,5 +26,7 @@ router.register(r'signal_in_assay', views.SignalInAssay, basename='signal_in_ass
 
 
 urlpatterns = [
+    url(r'^api/bulk_import/$', bulk.bulk_import),
+    url(r'^api/bulk_export/$', bulk.bulk_export),
     url(r'^api/', include(router.urls))
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
