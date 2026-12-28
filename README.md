@@ -119,7 +119,7 @@ Use `GET /api/info/` to discover a deployment's HTTP and WebSocket base URLs.
 
 The [code map](docs/code-map.md) traces calls from the React UI to Django and includes test commands.
 
-Install the updated Python client from the adjacent checkout with `python -m pip install -e ../pyflapjack`.
+Install the updated Python client from the adjacent checkout with `python -m pip install -e ../pyFlapjack`.
 
 ## Backups
 

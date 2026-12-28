@@ -24,7 +24,7 @@ curl -fsS 'http://localhost:8000/api/study/?limit=5'
 ### Python quick start
 
 Use **pyFlapjack** (import name `flapjack`). The examples use the updated client checkout.
-Starting at the Flapjack repository root with the client in `../pyflapjack`, install it
+Starting at the Flapjack repository root with the client in `../pyFlapjack`, install it
 in a separate environment from the Django server. Use a shell or secret manager to set
 `FLAPJACK_USERNAME` and `FLAPJACK_PASSWORD`. The username may be an email. Alternatively
 supply `FLAPJACK_ACCESS_TOKEN` and optionally `FLAPJACK_REFRESH_TOKEN`.
@@ -32,7 +32,7 @@ supply `FLAPJACK_ACCESS_TOKEN` and optionally `FLAPJACK_REFRESH_TOKEN`.
 ```sh
 python3 -m venv /tmp/flapjack-client
 . /tmp/flapjack-client/bin/activate
-python -m pip install -e ../pyflapjack
+python -m pip install -e ../pyFlapjack
 export FLAPJACK_HTTP_API=http://localhost:8000/api/
 export FLAPJACK_WS_API=ws://localhost:8000/ws/
 ```
