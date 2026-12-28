@@ -16,7 +16,7 @@ export const renderItem = (props, i, formInstance) => {
   if (requiresForm) otherProps.formInstance = formInstance
 
   if (!isFormItem) {
-    const { name, label, valuePropName, rules, ...other } = otherProps
+    const { name, label, valuePropName, rules, extra, ...other } = otherProps
     return (
       <Form.Item
         key={i}
@@ -25,6 +25,7 @@ export const renderItem = (props, i, formInstance) => {
         label={label}
         valuePropName={valuePropName}
         rules={rules}
+        extra={extra}
       >
         <Renderer {...other} />
       </Form.Item>

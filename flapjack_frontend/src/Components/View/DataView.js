@@ -39,11 +39,13 @@ const DataView = ({ title, onRename, plotData, plotId, addPlot }) => {
     active.current = request
     setLoadingData(0)
 
-    const fail = () => {
+    const fail = (detail) => {
       if (active.current !== request) return
       cancelPlot()
       setLoadingData(null)
-      message.error('There was an error processing the data.')
+      message.error(
+        typeof detail === 'string' ? detail : 'There was an error processing the data.',
+      )
     }
 
     try {
@@ -54,6 +56,7 @@ const DataView = ({ title, onRename, plotData, plotId, addPlot }) => {
           }
         },
         onReceiveHandlers: {
+          error: ({ data }) => fail(data),
           progress_update: ({ data }) => {
             if (active.current === request) setLoadingData(data.progress)
           },

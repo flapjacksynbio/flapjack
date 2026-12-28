@@ -10,12 +10,16 @@ const PlotOptions = ({ fields }) => (
           <Typography.Text>{field.name}</Typography.Text>
         </Col>
         <Col span={14}>
-          <Select
-            value={field.selected}
-            onChange={field.setSelected}
-            style={{ width: '100%' }}
-            options={field.options.map((value) => ({ value, label: value }))}
-          />
+          {field.fixed ? (
+            <Typography.Text>{field.fixed}</Typography.Text>
+          ) : (
+            <Select
+              value={field.selected}
+              onChange={field.setSelected}
+              style={{ width: '100%' }}
+              options={field.options.map((value) => ({ value, label: value }))}
+            />
+          )}
         </Col>
       </Row>
     ))}
@@ -28,6 +32,7 @@ PlotOptions.propTypes = {
       name: PropTypes.string.isRequired,
       options: PropTypes.arrayOf(PropTypes.string).isRequired,
       selected: PropTypes.string.isRequired,
+      fixed: PropTypes.string,
       setSelected: PropTypes.func.isRequired,
     }),
   ),

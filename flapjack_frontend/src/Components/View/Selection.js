@@ -4,6 +4,7 @@ import { useLocation, useHistory } from 'react-router-dom'
 import { Collapse, Button, Layout, Form, App } from 'antd'
 import ProviderSelection from './ProviderSelection'
 import PlotOptions from './PlotOptions'
+import { integerFields } from './integerFields'
 import AnalysisSelection from './AnalysisSelection'
 import api from '../../api'
 import _ from 'lodash'
@@ -17,16 +18,16 @@ const filters = [
   { url: 'signal', label: 'Signals' },
 ]
 
-const summaries = [
+const bars = [
   'Mean Expression',
   'Max Expression',
   'Mean Velocity',
   'Max Velocity',
   'Alpha',
   'Rho',
-  'Heatmap',
-  'Induction Curve',
 ]
+
+const summaries = [...bars, 'Heatmap', 'Induction Curve']
 
 /** Renders the query form for plot creation */
 const Selection = ({ onSubmit }) => {
@@ -75,10 +76,18 @@ const Selection = ({ onSubmit }) => {
   }
 
   // Plot Options
-  const [normalize, setNormalize] = React.useState('None')
+  const [normalization, setNormalize] = React.useState('None')
   const [subplots, setSubplots] = React.useState('Signal')
   const [markers, setMarkers] = React.useState('Plasmid')
-  const [plot, setPlot] = React.useState('Mean +/- std')
+  const [display, setPlot] = React.useState('Mean +/- std')
+
+  // Keep the user's time series choices while showing the effective options.
+  const selectedType = Form.useWatch('type', analysisForm)
+  const bar = bars.includes(selectedType)
+  const grid = ['Heatmap', 'Kymograph'].includes(selectedType)
+  const summary = summaries.includes(selectedType)
+  const normalize = summary ? 'None' : normalization
+  const plot = bar ? 'Mean +/- std' : grid ? 'Mean' : display
 
   const plotOptionsFields = [
     {
@@ -86,7 +95,7 @@ const Selection = ({ onSubmit }) => {
       options: ['Temporal Mean', 'Mean/std', 'Min/Max', 'None'],
       selected: normalize,
       setSelected: setNormalize,
-      defaultValue: 'None',
+      fixed: summary ? 'None for summaries' : undefined,
     },
     {
       name: 'Subplots',
@@ -107,7 +116,11 @@ const Selection = ({ onSubmit }) => {
       options: ['Mean', 'Mean +/- std', 'All data points'],
       selected: plot,
       setSelected: setPlot,
-      defaultValue: 'Mean +/- std',
+      fixed: bar
+        ? 'Bars show the group mean ± sample standard deviation.'
+        : grid
+        ? 'Grid cells show means scaled by the maximum when possible.'
+        : undefined,
     },
   ]
 
@@ -152,6 +165,18 @@ const Selection = ({ onSubmit }) => {
       // the warning said the input was wrong while the chart appeared without it.
       message.warning('Please fill the fields in the analysis form.')
       return
+    }
+
+    // Ant's number inputs return strings after editing. Validate before
+    // opening a socket and send the same numeric type as untouched defaults.
+    for (const [field, { label, min }] of Object.entries(integerFields)) {
+      if (!(field in analysisValues)) continue
+      const value = Number(analysisValues[field])
+      if (!Number.isSafeInteger(value) || value < min) {
+        message.warning(label + ' must be an integer of at least ' + min + '.')
+        return
+      }
+      analysisValues[field] = value
     }
 
     const { type, analyte1, analyte2, ref_signal } = analysisValues

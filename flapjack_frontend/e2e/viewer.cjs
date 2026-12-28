@@ -42,20 +42,23 @@ async function seed() {
   const dna = await create('dna', { name: 'Insert' })
   const vector = await create('vector', { name: 'Vector A', dnas: [dna.id] })
   const media = await create('media', { name: 'Medium A', description })
-  const sample = await create('sample', {
+  const well = {
     assay: assay.id,
     media: media.id,
     vector: vector.id,
     strain: [strain.id],
     row: 1,
     col: 1,
-  })
+  }
+  const sample = await create('sample', well)
+  let gfp
   for (const name of ['GFP', 'RFP']) {
     const signal = await create('signal', {
       name,
       description,
       color: name === 'GFP' ? 'green' : 'red',
     })
+    if (name === 'GFP') gfp = signal.id
     for (let time = 0; time < 6; time++) {
       await create('measurement', {
         sample: sample.id,
@@ -66,11 +69,30 @@ async function seed() {
     }
   }
   await create('chemical', { name: 'Chemical A', description })
-  return study
+  const addReplicate = async () => {
+    const replicate = await create('sample', { ...well, col: 2 })
+    for (let time = 0; time < 6; time++) {
+      await create('measurement', {
+        sample: replicate.id,
+        signal: gfp,
+        time,
+        value: time + 11,
+      })
+    }
+  }
+  return { study, addReplicate }
 }
 
 async function run(page) {
-  const study = await seed()
+  const { study, addReplicate } = await seed()
+  const requests = []
+  page.on('websocket', (socket) => {
+    if (socket.url().includes('/plot/plot')) {
+      socket.on('framesent', ({ payload }) =>
+        requests.push(JSON.parse(payload).parameters),
+      )
+    }
+  })
   const errors = []
   page.on('pageerror', (error) => {
     errors.push(error.message)
@@ -93,10 +115,15 @@ async function run(page) {
   const section = (name) => panel.getByText(name, { exact: true }).first()
   const plot = panel.locator('.js-plotly-plot')
   const choose = async (index, name, scope = panel) => {
-    await scope.locator('.ant-select:visible').nth(index).click()
-    const menu = page
-      .locator('.ant-select-dropdown:visible:not(.ant-select-dropdown-hidden)')
-      .last()
+    const select = scope.locator('.ant-select:visible').nth(index)
+    await select.click()
+    // A previous dropdown can still be animating while remote options load.
+    const list = await select
+      .locator('[role=combobox][aria-controls]')
+      .getAttribute('aria-controls')
+    const menu = page.locator('.ant-select-dropdown:visible').filter({
+      has: page.locator(`[id="${list}"]`),
+    })
     await menu.locator('.ant-select-item-option').first().waitFor()
     for (let step = 0; step < 20; step++) {
       if ((await menu.locator('.ant-select-item-option-active').textContent()) === name) {
@@ -140,6 +167,7 @@ async function run(page) {
   await button('Plot').click()
   await page.getByText(/Select a study, assay/).waitFor()
   await box.check()
+  assert.equal(await page.getByRole('checkbox', { name: 'GFP' }).isChecked(), true)
   assert.equal(await page.getByRole('checkbox', { name: 'RFP' }).isChecked(), false)
   await button('Plot').click()
   await plot.getByText('Vector A', { exact: true }).first().waitFor()
@@ -171,7 +199,11 @@ async function run(page) {
   console.log('PASS browse to viewer and assay selection')
   await section('Query').click()
   await section('Analysis').click()
+  await section('Plot options').click()
+  await choose(4, 'All data points')
   await choose(0, 'Mean Expression')
+  await panel.getByText(/Bars show the group mean ± sample standard deviation/).waitFor()
+  await section('Plot options').click()
   await panel.getByRole('button', { name: 'Plot', exact: true }).click()
   await page.getByText(/Please fill the fields/).waitFor()
   await choose(1, 'RFP')
@@ -180,6 +212,52 @@ async function run(page) {
   const bars = JSON.parse(await download('Screen format')).data
   assert.equal(bars[0].y[0], 3.5)
   console.log('PASS required fields and live mean expression analysis')
+  await addReplicate()
+  const submit = () => panel.getByRole('button', { name: 'Plot', exact: true }).click()
+  await submit()
+  await plot.locator('.errorbar path.yerror').first().waitFor()
+  // The two sample means are 3.5 and 13.5. Check the displayed Plotly trace
+  // and both exported representations, including the sample deviation.
+  const rendered = await plot.evaluate((node) => node.data[0])
+  for (const bar of [
+    rendered,
+    JSON.parse(await download('Screen format')).data[0],
+    JSON.parse(await download('Paper format')).data[0],
+  ]) {
+    assert.deepEqual(bar.y, [8.5])
+    assert.equal(bar.error_y.visible, true)
+    assert(Math.abs(bar.error_y.array[0] - Math.sqrt(50)) < 1e-10)
+  }
+  assert.equal(requests.at(-1).plotOptions.plot, 'Mean +/- std')
+  console.log('PASS fixed bar mean and sample standard deviation in chart and exports')
+
+  await choose(0, 'Velocity')
+  await section('Plot options').click()
+  await panel
+    .locator('.ant-select')
+    .getByText('All data points', { exact: true })
+    .waitFor()
+  await section('Plot options').click()
+  const count = requests.length
+  for (const width of ['0', '1', '2', '3.5']) {
+    await panel.getByLabel('Initial smoothing').fill(width)
+    await submit()
+    await page
+      .getByText(/Initial smoothing must be an integer/)
+      .first()
+      .waitFor()
+  }
+  assert.equal(requests.length, count)
+  await panel.getByLabel('Initial smoothing').fill('4')
+  await panel.getByLabel('Final smoothing').fill('0')
+  await submit()
+  await plot.locator('.gl-container canvas').first().waitFor()
+  assert.equal(requests.length, count + 1)
+  assert.equal(requests.at(-1).analysis.pre_smoothing, 4)
+  assert.equal(requests.at(-1).analysis.post_smoothing, 0)
+  assert.equal(requests.at(-1).plotOptions.plot, 'All data points')
+  console.log('PASS invalid windows blocked, even width and restored point mode')
+
   await choose(0, 'Heatmap')
   await choose(1, 'Chemical A')
   await choose(2, 'Chemical A')
@@ -197,6 +275,12 @@ async function run(page) {
     '21',
     'nested analysis should initialize smoothing',
   )
+  await choose(3, 'RFP')
+  const beforeNested = requests.length
+  await panel.getByLabel('Final smoothing').fill('4.5')
+  await submit()
+  await page.getByText(/Final smoothing must be an integer/).waitFor()
+  assert.equal(requests.length, beforeNested)
   await choose(0, 'Induction Curve')
   assert.equal(
     await panel.getByLabel('Initial smoothing').count(),

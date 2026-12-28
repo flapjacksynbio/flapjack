@@ -11,7 +11,11 @@ jest.mock('../../api/apiWebSocket', () => ({ connect: jest.fn() }))
 jest.mock('./Plot', () => () => null)
 jest.mock('./AnalysisSelection', () => () => null)
 jest.mock('./PlotOptions', () => ({ fields }) => (
-  <button onClick={() => fields[0].setSelected('Min/Max')}>Normalize</button>
+  <>
+    <button onClick={() => fields[0].setSelected('Min/Max')}>Normalize</button>
+    <button onClick={() => fields[3].setSelected('All data points')}>Points</button>
+    <span>{fields[3].fixed || fields[3].selected}</span>
+  </>
 ))
 jest.mock('./ProviderSelection', () => ({ url, selected, setSelected }) => (
   <button onClick={() => setSelected({ id: 1 }, !selected.length)}>{url}</button>
@@ -22,7 +26,7 @@ jest.mock('antd', () => {
   const React = require('react')
   return {
     App: { useApp: () => ({ message: mockMessage }) },
-    Form: { useForm: () => [mockForm] },
+    Form: { useForm: () => [mockForm], useWatch: () => mockForm.type },
     Layout: Object.assign(({ children }) => children, { Content: 'div', Footer: 'div' }),
     Collapse: ({ items }) =>
       items.map(({ key, children, extra }) => (
@@ -58,6 +62,7 @@ beforeEach(() => {
   container = document.createElement('div')
   root = createRoot(container)
   requests = []
+  mockForm.type = 'None'
   mockForm.validateFields.mockResolvedValue({ type: 'None' })
   apiWebSocket.connect.mockImplementation(async (path, handlers) => {
     const socket = { send: jest.fn(), close: jest.fn() }
@@ -192,5 +197,122 @@ it('closes a late connection and handles premature closure of the current plot',
   expect(close).toHaveBeenCalled()
   act(() => requests[0].onClose())
   expect(mockMessage.error).toHaveBeenCalledTimes(1)
+  expect(container.textContent).not.toContain('Loading')
+})
+
+it.each([
+  ['Velocity', 'pre_smoothing', '0'],
+  ['Mean Velocity', 'pre_smoothing', '1'],
+  ['Max Velocity', 'pre_smoothing', '2'],
+  ['Expression Rate (indirect)', 'pre_smoothing', '3.5'],
+  ['Velocity', 'post_smoothing', '-1'],
+  ['Kymograph', 'post_smoothing', '3.5'],
+  ['Expression Rate (inverse)', 'n_gaussians', '0'],
+  ['Expression Rate (inverse)', 'n_gaussians', '2.5'],
+])('blocks %s with %s = %s before connecting', async (type, field, value) => {
+  mockForm.type = type
+  mockForm.validateFields.mockResolvedValue({
+    type,
+    ...(type === 'Kymograph' && { function: 'Expression Rate (indirect)', analyte: 1 }),
+    biomass_signal: 2,
+    [field]: value,
+  })
+  await render()
+  await click('study')
+  await click('Plot')
+  expect(requests).toHaveLength(0)
+  expect(mockMessage.warning).toHaveBeenCalledWith(expect.stringMatching(/integer/i))
+})
+
+it.each(['0', '1', '2', '4', '21'])(
+  'sends integer widths including final %s',
+  async (post) => {
+    mockForm.type = 'Velocity'
+    mockForm.validateFields.mockResolvedValue({
+      type: 'Velocity',
+      pre_smoothing: '4',
+      post_smoothing: post,
+    })
+    await render()
+    await click('study')
+    await click('Plot')
+    const { parameters } = JSON.parse(requests[0].socket.send.mock.calls[0][0])
+    expect(parameters.analysis).toEqual({
+      type: 'Velocity',
+      pre_smoothing: 4,
+      post_smoothing: Number(post),
+    })
+  },
+)
+
+it.each([
+  'Mean Expression',
+  'Max Expression',
+  'Mean Velocity',
+  'Max Velocity',
+  'Alpha',
+  'Rho',
+])(
+  'shows and sends the fixed statistic for %s and restores time series options',
+  async (type) => {
+    await render()
+    await click('study')
+    await click('Points')
+    await click('Normalize')
+    mockForm.type = type
+    mockForm.validateFields.mockResolvedValue({ type, biomass_signal: 1, ref_signal: 2 })
+    await render()
+    expect(container.textContent).toMatch(/mean.*standard deviation/i)
+    await click('Plot')
+    mockForm.type = 'None'
+    mockForm.validateFields.mockResolvedValue({ type: 'None' })
+    await render()
+    await click('Plot')
+    const options = requests.map(
+      ({ socket }) => JSON.parse(socket.send.mock.calls[0][0]).parameters.plotOptions,
+    )
+    expect(options).toMatchObject([
+      { plot: 'Mean +/- std', normalize: 'None' },
+      { plot: 'All data points', normalize: 'Min/Max' },
+    ])
+  },
+)
+
+it.each([
+  ['Heatmap', 'Mean', 'None'],
+  ['Kymograph', 'Mean', 'Min/Max'],
+  ['Induction Curve', 'All data points', 'None'],
+])('uses the available %s display options', async (type, plot, normalize) => {
+  await render()
+  await click('study')
+  await click('Points')
+  await click('Normalize')
+  mockForm.type = type
+  mockForm.validateFields.mockResolvedValue({
+    type,
+    function: type === 'Kymograph' ? 'Expression Rate (direct)' : 'Mean Expression',
+    biomass_signal: 1,
+    ...(type === 'Heatmap' ? { analyte1: 1, analyte2: 2 } : { analyte: 1 }),
+  })
+  await render()
+  await click('Plot')
+  const { parameters } = JSON.parse(requests[0].socket.send.mock.calls[0][0])
+  expect(parameters.plotOptions).toMatchObject({ plot, normalize })
+})
+
+it('shows only current plot validation errors and stops waiting', async () => {
+  await render()
+  await click('study')
+  await click('Plot')
+  await click('Plot')
+  const detail = 'Choose a larger initial smoothing window.'
+  act(() => {
+    requests[0].onReceiveHandlers.error({ data: 'old error' })
+    requests[1].onReceiveHandlers.error({ data: detail })
+    requests[1].onClose()
+  })
+  expect(mockMessage.error).toHaveBeenCalledTimes(1)
+  expect(mockMessage.error).toHaveBeenCalledWith(detail)
+  expect(requests[1].socket.close).toHaveBeenCalled()
   expect(container.textContent).not.toContain('Loading')
 })
