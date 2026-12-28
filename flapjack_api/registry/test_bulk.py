@@ -93,3 +93,25 @@ class BulkTests(APITestCase):
         last = self.export(format='jsonl', after=page['X-Next-After'])
         self.assertEqual(json.loads(last.content)['time'], 1)
         self.assertNotIn('X-Next-After', last)
+
+    def test_sequence_on_new_vector(self):
+        row = dict(self.row, sequence='acg n')
+        self.assertEqual(self.send(row, dry_run=True).status_code, 200)
+        self.assertFalse(Dna.objects.exists())
+        result = self.send(row, dict(row, time=1, sequence='ACGN'))
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(Dna.objects.get().sequence, 'ACGN')
+        self.assertEqual(self.send(dict(row, time=2)).status_code, 400)
+        self.assertEqual(self.send(dict(row, row=2, vector_id=Vector.objects.get().pk)).status_code, 400)
+
+    def test_invalid_sequence_rejects_batch(self):
+        for changes in [dict(sequence='AX'), dict(sequence='AC', vector_name=None)]:
+            self.assertEqual(self.send(self.row, dict(self.row, row=2, **changes)).status_code, 400)
+        self.assertFalse(Dna.objects.exists())
+
+    def test_oversize_sequence_keeps_measurement(self):
+        with self.assertLogs('registry.sequences', level='WARNING'):
+            result = self.send(dict(self.row, sequence='A' * 100001))
+        self.assertEqual(result.status_code, 201)
+        self.assertIsNone(Dna.objects.get().sequence)
+        self.assertEqual(Measurement.objects.count(), 1)

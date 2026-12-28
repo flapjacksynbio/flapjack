@@ -14,6 +14,7 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 
 from .models import Assay, Dna, Measurement, Media, Sample, Signal, Strain, Supplement, Vector
+from .sequences import normalize_sequence
 from .views import visible_through_study
 
 LIMIT = 5000
@@ -123,12 +124,14 @@ class Reading(serializers.Serializer):
     vector_id = identifier(required=False, allow_null=True)
     vector_name = serializers.CharField(max_length=100, trim_whitespace=False,
                                         required=False, allow_null=True)
+    sequence = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    validate_sequence = staticmethod(normalize_sequence)
     media_id = identifier(required=False, allow_null=True)
     strain_ids = serializers.ListField(child=identifier(), required=False)
     supplement_ids = serializers.ListField(child=identifier(), required=False)
 
     def to_internal_value(self, data):
-        if isinstance(data, dict) and data.keys() - FIELDS:
+        if isinstance(data, dict) and data.keys() - FIELDS - {'sequence'}:
             raise ValidationError({'detail': 'Unknown measurement field.'})
         return super().to_internal_value(data)
 
@@ -171,7 +174,7 @@ def bulk_import(request):
         if key in keys:
             raise ValidationError(f'Duplicate measurement at row index {i}.')
         keys.add(key)
-        meta = {k: r[k] for k in ('vector_id', 'vector_name', 'media_id',
+        meta = {k: r[k] for k in ('vector_id', 'vector_name', 'sequence', 'media_id',
                                   'strain_ids', 'supplement_ids') if k in r}
         for k in ('strain_ids', 'supplement_ids'):
             if k in meta:
@@ -192,6 +195,8 @@ def bulk_import(request):
     strains = links(Sample.strain, 'strain_id', list(existing))
     supplements = links(Sample.supplements, 'supplement_id', list(existing))
     for pos, s in samples.items():
+        if 'sequence' in coords[pos]:
+            raise ValidationError(f'Sequence requires a new sample at {pos}.')
         actual = dict(vector_id=s.vector_id, vector_name=s.vector.name if s.vector else None,
                       media_id=s.media_id, strain_ids=strains.get(s.pk, []),
                       supplement_ids=supplements.get(s.pk, []))
@@ -211,6 +216,8 @@ def bulk_import(request):
     vector_ids = {m['vector_id'] for m in new.values() if m.get('vector_id')}
     vectors = dict(Vector.objects.filter(owner=request.user, pk__in=vector_ids).values_list('pk', 'name'))
     for m in new.values():
+        if 'sequence' in m and (m.get('vector_id') or not m.get('vector_name')):
+            raise ValidationError('Sequence requires vector_name without vector_id.')
         if m.get('vector_id'):
             vid = m['vector_id']
             if vid not in vectors or m.get('vector_name', vectors[vid]) != vectors[vid]:
@@ -222,7 +229,9 @@ def bulk_import(request):
         return Response(result)
 
     # Names need not be unique. Only explicit IDs reuse a vector across samples.
-    dnas = Dna.objects.bulk_create([Dna(owner=request.user, name=m['vector_name']) for m in named])
+    dnas = Dna.objects.bulk_create([
+        Dna(owner=request.user, name=m['vector_name'], sequence=m.get('sequence'))
+        for m in named])
     created = Vector.objects.bulk_create([Vector(owner=request.user, name=d.name) for d in dnas])
     Vector.dnas.through.objects.bulk_create([
         Vector.dnas.through(vector_id=v.pk, dna_id=d.pk) for v, d in zip(created, dnas)])

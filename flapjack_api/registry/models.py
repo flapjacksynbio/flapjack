@@ -2,6 +2,11 @@ from django.db import models
 from django.contrib.postgres.fields import ArrayField
 from django.contrib.auth.models import User
 from decimal import Decimal
+from django.db.models.functions import Length
+
+from .sequences import DNA_PATTERN, MAX_SEQUENCE_LENGTH
+
+models.TextField.register_lookup(Length)
 
 
 class Study(models.Model):
@@ -83,6 +88,18 @@ class Dna(models.Model):
         'auth.User', related_name='dnas', on_delete=models.CASCADE)
     name = models.CharField(max_length=100)
     sboluri = models.URLField(blank=True)
+    sequence = models.TextField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                name='dna_sequence_valid',
+                check=models.Q(sequence__isnull=True) | models.Q(
+                    sequence__length__lte=MAX_SEQUENCE_LENGTH,
+                    sequence__regex=DNA_PATTERN,
+                ),
+            ),
+        ]
 
     def __str__(self):
         return self.name

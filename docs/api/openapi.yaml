@@ -2092,6 +2092,10 @@ components:
             type: object
             additionalProperties: true
   schemas:
+    DnaSequence:
+      type: string
+      nullable: true
+      description: IUPAC DNA. Whitespace is removed and letters are uppercased. Blank sequences and sequences over 100000 bases become null. Other invalid input returns 400.
     BulkReading:
       type: object
       additionalProperties: false
@@ -2109,6 +2113,11 @@ components:
           maxLength: 100
           nullable: true
           description: Without a vector ID this creates a named DNA and vector per new sample.
+        sequence:
+          writeOnly: true
+          description: Only for new samples with vector_name and no vector_id.
+          allOf:
+          - $ref: '#/components/schemas/DnaSequence'
         media_id: {type: integer, minimum: 1, nullable: true}
         strain_ids: {type: array, items: {type: integer, minimum: 1}}
         supplement_ids: {type: array, items: {type: integer, minimum: 1}}
@@ -2546,6 +2555,8 @@ components:
         name:
           type: string
           maxLength: 100
+        sequence:
+          $ref: '#/components/schemas/DnaSequence'
         sboluri:
           type: string
       required:
@@ -2557,6 +2568,8 @@ components:
         name:
           type: string
           maxLength: 100
+        sequence:
+          $ref: '#/components/schemas/DnaSequence'
         sboluri:
           type: string
       additionalProperties: false
@@ -2569,6 +2582,8 @@ components:
         name:
           type: string
           maxLength: 100
+        sequence:
+          $ref: '#/components/schemas/DnaSequence'
         sboluri:
           type: string
       required:

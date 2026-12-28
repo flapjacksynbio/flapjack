@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
 from .models import *
+from .sequences import normalize_sequence
 
 
 class StudySerializer(serializers.ModelSerializer):
@@ -97,6 +98,7 @@ class SupplementSerializer(serializers.ModelSerializer):
 
 
 class DnaSerializer(serializers.ModelSerializer):
+    validate_sequence = staticmethod(normalize_sequence)
     id = serializers.ReadOnlyField()
     owner = serializers.HiddenField(default=serializers.CurrentUserDefault())
 
