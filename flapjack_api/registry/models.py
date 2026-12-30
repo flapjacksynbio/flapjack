@@ -45,8 +45,7 @@ class Media(models.Model):
 class Strain(models.Model):
     owner = models.ForeignKey(
         'auth.User', related_name='strains', on_delete=models.CASCADE)
-    # Unique globally, not per owner: uploads reuse strains across users by name.
-    name = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=100)
     description = models.TextField()
     sboluri = models.URLField(blank=True)
 
