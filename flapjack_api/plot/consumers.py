@@ -1,6 +1,7 @@
 # Built in imports.
 import json
 import asyncio
+from collections import defaultdict
 # Third Party imports.
 from channels.db import database_sync_to_async
 from channels.exceptions import DenyConnection
@@ -50,6 +51,31 @@ def validate_plot_options(options, analysis):
             raise OptionError('Set normalize to None for a summary analysis.')
 
 
+def _label_chassis(df, samples):
+    """Keep distinct strain memberships separate in the plot's Strain column."""
+    names = (df.drop_duplicates('Sample').set_index('Sample')['Strain']
+             .fillna('(missing)').to_dict())
+    # get_measurements prefetched these relations. Consider only samples
+    # with a measurement for the requested signals, including whole consortia.
+    memberships = {
+        sample.pk: tuple(sorted(strain.pk for strain in sample.strain.all()))
+        for sample in samples if sample.pk in names
+    }
+    identities = defaultdict(set)
+    for sample_id, ids in memberships.items():
+        identities[names[sample_id]].add(ids)
+    for sample_id, ids in memberships.items():
+        name = names[sample_id]
+        if ids and len(identities[name]) > 1:
+            prefix = '+'.join(f'#{pk}' for pk in ids)
+            label = f'{prefix} {name}'
+            # A user-entered name may itself look like a qualified label.
+            while label in identities:
+                label = '#' + label
+            names[sample_id] = label
+    df['Strain'] = df['Sample'].map(names)
+
+
 @database_sync_to_async
 def fetch_measurements(params, signals, user):
     """Resolve the sample query and load its measurements.
@@ -60,7 +86,12 @@ def fetch_measurements(params, signals, user):
     s = get_samples(params, user)
     if not s:
         return None
-    return get_measurements(s, signals)
+    df = get_measurements(s, signals)
+    options = params['plotOptions']
+    if not df.empty and any(group_fields[options[key]] == 'Strain'
+                            for key in ('subplots', 'markers')):
+        _label_chassis(df, s)
+    return df
 
 
 @database_sync_to_async

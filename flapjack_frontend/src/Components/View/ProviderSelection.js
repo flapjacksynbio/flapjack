@@ -87,7 +87,7 @@ const ProviderSelect = ({ url, label, selected, setSelected }) => {
               checked={checked.has(value.id)}
               onChange={(e) => setSelected(value, e.target.checked)}
             >
-              {value.name}
+              {displayName(value)}
             </Checkbox>
           </Col>
         ))}
@@ -110,6 +110,23 @@ const ProviderSelect = ({ url, label, selected, setSelected }) => {
 
   const checked = new Set(selected.map(({ id }) => id))
 
+  // A selected tag can come from an earlier page or a linked query.
+  const chassisIds = new Map()
+  if (url === 'strain') {
+    for (const { name, id } of [...data, ...selected]) {
+      if (!chassisIds.has(name)) chassisIds.set(name, new Set())
+      chassisIds.get(name).add(id)
+    }
+  }
+  const displayName = ({ id, name }) => {
+    if (chassisIds.get(name)?.size > 1) {
+      let label = `#${id} ${name}`
+      while (chassisIds.has(label)) label = '#' + label
+      return label
+    }
+    return name
+  }
+
   return (
     <div>
       {selected.map((value) => (
@@ -120,7 +137,7 @@ const ProviderSelect = ({ url, label, selected, setSelected }) => {
           style={{ maxWidth: '100%' }}
         >
           <Typography.Text ellipsis style={{ maxWidth: '80%' }}>
-            {value.name}
+            {displayName(value)}
           </Typography.Text>
         </Tag>
       ))}

@@ -234,6 +234,13 @@ The viewer restores your choices when you return to a chart that supports them. 
 
 Group by Signal when comparing channels, especially for summaries. Mean time series grouped by two other metadata fields keep signals separate by ID. Grouping by name can still pool distinct IDs with identical labels.
 
+Choose Chassis (or Strain) as a grouping field to distinguish strain memberships.
+When different memberships share a label, the group name includes the strain
+IDs, including every member of a consortium. Other groupings can combine strains.
+For Heatmap and Kymograph, use Chassis as the subplot field and select a single
+marker group per panel. Multiple grids in the same panel overlap, and their
+marker names are not displayed.
+
 Both sockets report option validation failures with a terminal frame such as `{"type":"error","data":"Set pre_smoothing to an integer of at least 3."}`. Correct the option before submitting again. See [errors and recovery](_errors.md).
 
 Plot progress is nested in `data.progress`. Wait for `{"type":"plot_data","data":{"figure":"..."}}`. An empty string means no figure. Otherwise parse the string as Plotly JSON with `data` and `layout`. The Python client does this for you.
