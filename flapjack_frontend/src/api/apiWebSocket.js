@@ -30,7 +30,7 @@ class ApiWebsocket {
   }
 
   /**
-   * Get's the full WebSocket URL from the API path
+   * Build a credential-bearing URL. Do not log it.
    * @param {string} path API path. (For ws://localhost:8000/ws/registry/upload, path='registry/upload')
    * @returns {string} url
    */
@@ -43,12 +43,14 @@ class ApiWebsocket {
 
   /**
    * Executes the connection to the API through WebSockets and sets its listeners
-   * @param {string} path API path (E.g.: 'registry/plot').
+   * @param {string} path API path (E.g.: 'plot/plot').
    * @param {object} listeners Object containing the event listeners for the connection.
    * @param {listener} listeners.onConnect Socket onopen listener.
    * @param {messageListener|object} listeners.onReceiveHandlers socket onmessage listener. If it's an object, it will
    * call onReceiveHandlers[message.type] when the event fires.
-   * @param {listener} listeners.onError Socket onerror listener.
+   * @param {listener} listeners.onError Socket error or unhandled abnormal close
+   * @param {listener} [listeners.onClose] Called on both clean and abnormal closes
+   * @returns {Promise<WebSocket>} The caller owns the socket and closes it after use.
    */
   async connect(path, { onConnect, onReceiveHandlers, onError, onClose }) {
     const url = await this.url(path)

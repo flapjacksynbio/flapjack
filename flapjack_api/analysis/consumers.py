@@ -5,7 +5,8 @@ import asyncio
 from channels.db import database_sync_to_async
 from channels.exceptions import DenyConnection
 from channels.generic.websocket import AsyncWebsocketConsumer
-from analysis.analysis import Analysis 
+from analysis.analysis import Analysis
+from analysis.options import OptionError
 from analysis.util import *
 from registry.util import get_samples, get_measurements
 from plotly.subplots import make_subplots
@@ -29,6 +30,8 @@ def analyze_sample(analysis, group):
 
 
 class AnalysisConsumer(AsyncWebsocketConsumer):
+    """Stream one JSON-encoded table per sample, followed by a finished frame."""
+
     async def connect(self):
         self.user = self.scope["user"]
         await self.accept()
@@ -50,24 +53,27 @@ class AnalysisConsumer(AsyncWebsocketConsumer):
 
     async def generate_data(self, event):
         params = event['params']
-        analysis_params = params['analysis']
         signals = params.get('signal')
+        try:
+            analysis = Analysis(params.get('analysis'), signals)
+        except OptionError as error:
+            await self.send(text_data=json.dumps({'type': 'error', 'data': str(error)}))
+            return
         df = await fetch_measurements(params, signals, self.user)
-        if analysis_params:
-            analysis = Analysis(analysis_params, signals)
+        if not df.empty:
             await self.run_analysis(df, analysis)
-        # Send back finished message
+        # Empty queries also terminate here, without any progress frames.
         await self.send(text_data=json.dumps({
             'type': 'finished'
         }))
 
     async def run_analysis(self, df, analysis):
+        await database_sync_to_async(analysis.load_sample_context)(df)
         grouped = df.groupby('Sample')
         n_samples = len(grouped)
         progress = 0
         for id,g in grouped:
             result_df = await analyze_sample(analysis, g)
-            #result_dfs.append(result_df)
             progress += 1
             await self.send(text_data=json.dumps({
                 'type': 'progress_update',
@@ -75,5 +81,4 @@ class AnalysisConsumer(AsyncWebsocketConsumer):
                 'data': result_df.to_json()
             }))
             await asyncio.sleep(0)
-        #return df
 

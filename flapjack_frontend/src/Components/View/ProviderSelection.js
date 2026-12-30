@@ -8,14 +8,13 @@ import './View.scss'
 const PAGE_SIZE = 10
 
 /**
- * Renders a custom multiselect with options provided by API
+ * Page through one registry collection. Search results change independently
+ * of the selected tags, which belong to the parent query.
  * @param {object} props
- * @param {string} props.url API Url to obtain options via GET. Should support pagination
- * @param {sting} props.label Label for the field
- * @param {object[]} props.selected Array containing selected items
- * @param {number} props.selected.id Value id provided by API
- * @param {string} props.selected.name Name to be desplayed for value
- * @param {function(value, checked)} props.setSelected Function for selecting/deselecting (depending on checked) a value
+ * @param {string} props.url Relative collection path
+ * @param {string} props.label Label for empty results
+ * @param {Array<{id: number, name: string}>} props.selected Current filters
+ * @param {function(object, boolean): void} props.setSelected Toggle one record
  */
 const ProviderSelect = ({ url, label, selected, setSelected }) => {
   const { message } = App.useApp()
@@ -88,7 +87,7 @@ const ProviderSelect = ({ url, label, selected, setSelected }) => {
               checked={checked.has(value.id)}
               onChange={(e) => setSelected(value, e.target.checked)}
             >
-              {value.name}
+              {displayName(value)}
             </Checkbox>
           </Col>
         ))}
@@ -111,6 +110,23 @@ const ProviderSelect = ({ url, label, selected, setSelected }) => {
 
   const checked = new Set(selected.map(({ id }) => id))
 
+  // A selected tag can come from an earlier page or a linked query.
+  const chassisIds = new Map()
+  if (url === 'strain') {
+    for (const { name, id } of [...data, ...selected]) {
+      if (!chassisIds.has(name)) chassisIds.set(name, new Set())
+      chassisIds.get(name).add(id)
+    }
+  }
+  const displayName = ({ id, name }) => {
+    if (chassisIds.get(name)?.size > 1) {
+      let label = `#${id} ${name}`
+      while (chassisIds.has(label)) label = '#' + label
+      return label
+    }
+    return name
+  }
+
   return (
     <div>
       {selected.map((value) => (
@@ -121,7 +137,7 @@ const ProviderSelect = ({ url, label, selected, setSelected }) => {
           style={{ maxWidth: '100%' }}
         >
           <Typography.Text ellipsis style={{ maxWidth: '80%' }}>
-            {value.name}
+            {displayName(value)}
           </Typography.Text>
         </Tag>
       ))}

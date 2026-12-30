@@ -1,12 +1,14 @@
 # Built in imports.
 import json
 import asyncio
+from collections import defaultdict
 # Third Party imports.
 from channels.db import database_sync_to_async
 from channels.exceptions import DenyConnection
 from channels.generic.websocket import AsyncWebsocketConsumer
 from . import plotting
-from analysis.analysis import Analysis 
+from analysis.analysis import Analysis
+from analysis.options import OptionError
 from analysis.util import *
 from registry.util import get_samples, get_measurements
 from registry.models import Signal, Chemical
@@ -29,6 +31,51 @@ group_fields = {
     'Supplement': 'Supplement',
 }
 
+
+def validate_plot_options(options, analysis):
+    if not isinstance(options, dict):
+        raise OptionError('Provide plotOptions for this plot.')
+    for field in ('subplots', 'markers'):
+        if options.get(field) not in tuple(group_fields):
+            raise OptionError(f'Choose {field} from {", ".join(group_fields)}.')
+    if options.get('plot') not in ('Mean', 'Mean +/- std', 'All data points'):
+        raise OptionError('Set plot to Mean, Mean +/- std or All data points.')
+    normalize = options.get('normalize')
+    if normalize not in ('None', 'Temporal Mean', 'Min/Max', 'Mean/std'):
+        raise OptionError('Set normalize to None, Temporal Mean, Min/Max or Mean/std.')
+    if analysis:
+        properties = plotting.plot_properties.get(analysis.analysis_type)
+        if not properties:
+            raise OptionError('Use the analysis socket for Background Correct.')
+        if properties['plot_type'] in ('bar', 'heatmap', 'induction') and normalize != 'None':
+            raise OptionError('Set normalize to None for a summary analysis.')
+
+
+def _label_chassis(df, samples):
+    """Keep distinct strain memberships separate in the plot's Strain column."""
+    names = (df.drop_duplicates('Sample').set_index('Sample')['Strain']
+             .fillna('(missing)').to_dict())
+    # get_measurements prefetched these relations. Consider only samples
+    # with a measurement for the requested signals, including whole consortia.
+    memberships = {
+        sample.pk: tuple(sorted(strain.pk for strain in sample.strain.all()))
+        for sample in samples if sample.pk in names
+    }
+    identities = defaultdict(set)
+    for sample_id, ids in memberships.items():
+        identities[names[sample_id]].add(ids)
+    for sample_id, ids in memberships.items():
+        name = names[sample_id]
+        if ids and len(identities[name]) > 1:
+            prefix = '+'.join(f'#{pk}' for pk in ids)
+            label = f'{prefix} {name}'
+            # A user-entered name may itself look like a qualified label.
+            while label in identities:
+                label = '#' + label
+            names[sample_id] = label
+    df['Strain'] = df['Sample'].map(names)
+
+
 @database_sync_to_async
 def fetch_measurements(params, signals, user):
     """Resolve the sample query and load its measurements.
@@ -37,9 +84,14 @@ def fetch_measurements(params, signals, user):
     Scoped to studies the user may read. Returns None when nothing matches.
     """
     s = get_samples(params, user)
-    if s.count() == 0:
+    if not s:
         return None
-    return get_measurements(s, signals)
+    df = get_measurements(s, signals)
+    options = params['plotOptions']
+    if not df.empty and any(group_fields[options[key]] == 'Strain'
+                            for key in ('subplots', 'markers')):
+        _label_chassis(df, s)
+    return df
 
 
 @database_sync_to_async
@@ -55,6 +107,8 @@ def analyze_sample(analysis, group):
 
 
 class PlotConsumer(AsyncWebsocketConsumer):
+    """Collect sample results into a single Plotly figure for the viewer."""
+
     async def connect(self):
         self.user = self.scope["user"]
         await self.accept()
@@ -82,7 +136,6 @@ class PlotConsumer(AsyncWebsocketConsumer):
         if n_measurements == 0:
             return None
 
-        traces = []
         colors = {}
         colidx = 0
         subplot_index = 0
@@ -94,8 +147,15 @@ class PlotConsumer(AsyncWebsocketConsumer):
                 f'Unknown group-by field {e.args[0]!r}. '
                 f'Valid values: {", ".join(sorted(group_fields))}.'
             )
-        grouped = df.groupby(groupby1)     
-        n_subplots = len(grouped)
+        # pandas groupby otherwise drops wells with missing metadata.
+        df = df.fillna({groupby1: "(missing)", groupby2: "(missing)"})
+        grouped = df.groupby(groupby1)
+        # A mean curve interpolates each sample separately. Keep distinct
+        # signals out of the same interpolation even when grouped by metadata.
+        split_signals = (plot_type == 'timeseries' and mean
+                         and 'Signal' not in (groupby1, groupby2)
+                         and df['Signal_id'].nunique() > 1)
+        marker_fields = [groupby2, 'Signal_id'] if split_signals else groupby2
         ncolors = len(plotting.palette)
         progress = 0
 
@@ -116,7 +176,9 @@ class PlotConsumer(AsyncWebsocketConsumer):
         # Add traces to subplots
         print('make_subplots took %g'%(end-start), flush=True)
         for name1,g1 in grouped:
-            for name2,g2 in g1.groupby(groupby2):
+            for name2, g2 in g1.groupby(marker_fields):
+                if split_signals:
+                    name2 = f"{name2[0]} / {g2['Signal'].iloc[0]} ({name2[1]})"
                 # Choose color and whether to show in legend
                 if name2 not in colors:
                     colors[name2] = plotting.palette[colidx%ncolors]
@@ -234,8 +296,10 @@ class PlotConsumer(AsyncWebsocketConsumer):
         return fig
 
     async def run_analysis(self, df, analysis):
+        """Reserve the first half of progress for analysis and the rest for plotting."""
         if len(df)==0:
             return df
+        await database_sync_to_async(analysis.load_sample_context)(df)
         grouped = df.groupby('Sample')
         result_dfs = []
         n_samples = len(grouped)
@@ -254,10 +318,17 @@ class PlotConsumer(AsyncWebsocketConsumer):
 
     async def generate_data(self, event):
         params = event['params']
-        plot_options = params['plotOptions']
+        plot_options = params.get('plotOptions')
         signals = params.get('signal')
+        analysis_params = params.get('analysis')
+        try:
+            analysis = Analysis(analysis_params, signals) if analysis_params else None
+            validate_plot_options(plot_options, analysis)
+        except OptionError as error:
+            await self.send(text_data=json.dumps({'type': 'error', 'data': str(error)}))
+            return
         df = await fetch_measurements(params, signals, self.user)
-        if df is not None:
+        if df is not None and not df.empty:
             # Default axis labels for raw measurements
             xlabel, ylabel = 'Time (h)', 'Measurement (AU)'
             xcolumn, ycolumn = 'Time', 'Measurement'
@@ -266,17 +337,16 @@ class PlotConsumer(AsyncWebsocketConsumer):
             plot_type = 'timeseries'
 
             # Run analysis if selected
-            analysis_params = params.get('analysis')
-            if analysis_params:
+            if analysis:
                 # What analysis to run
-                analysis_type = analysis_params['type']
+                analysis_type = analysis.analysis_type
 
                 # Set up the properties of the plot
                 xlabel, ylabel = plotting.plot_properties[analysis_type]['axis_labels']
                 plot_type = plotting.plot_properties[analysis_type]['plot_type']
                 
                 # Is this a kymograph or induction curve or other nested analysis?
-                analysis_function = analysis_params.get('function')
+                analysis_function = analysis.function
                 if analysis_function:
                     # If so, use the data column for that analysis
                     ycolumn = plotting.plot_properties[analysis_function]['data_column']
@@ -288,23 +358,22 @@ class PlotConsumer(AsyncWebsocketConsumer):
                     ycolumn = plotting.plot_properties[analysis_type]['data_column']
 
                 # Analyze the data
-                analysis = Analysis(analysis_params, signals)
                 df = await self.run_analysis(df, analysis)
 
             # Normalize the data if required
             normalize = plot_options['normalize']
-            if normalize and normalize!='None':
+            if not df.empty and normalize and normalize!='None':
                 print('normalizing', flush=True)
                 print('normalize', normalize, flush=True)
                 df = normalize_data(df, normalize, ycolumn)
 
             # Correct axis labels for heatmap and kymograph
-            if plot_type == 'heatmap':
+            if not df.empty and plot_type == 'heatmap':
                 xlabel = 'Concentration ' + await get_chemical_name(analysis.chemical_id1) + ' (M)'
                 ylabel = 'Concentration ' + await get_chemical_name(analysis.chemical_id2) + ' (M)'
-            elif plot_type == 'kymograph':
+            elif not df.empty and plot_type == 'kymograph':
                 xlabel = 'Concentration ' + await get_chemical_name(analysis.chemical_id) + ' (M)'
-            elif plot_type == 'induction':
+            elif not df.empty and plot_type == 'induction':
                 xlabel = 'Concentration ' + await get_chemical_name(analysis.chemical_id) + ' (M)'
 
             # Plot figure
@@ -329,7 +398,8 @@ class PlotConsumer(AsyncWebsocketConsumer):
         else:
             print('No samples found for query params', flush=True)
             fig_json = ''
-        # Send back traces to plot
+        # The client parses the envelope first and the figure string second.
+        # An empty string tells the viewer to display its no-data state.
         await self.send(text_data=json.dumps({
             'type': 'plot_data',
             'data': {

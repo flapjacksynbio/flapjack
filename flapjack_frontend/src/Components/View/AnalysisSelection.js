@@ -1,7 +1,7 @@
 import React from 'react'
 import analysisOptions from './analysisOptions'
 import PropTypes from 'prop-types'
-import { Select, Form, Input } from 'antd' // Input kept for the hidden type field
+import { Select, Form } from 'antd'
 
 /** Renders Analysis Selection form items */
 export const renderItem = (props, i, formInstance) => {
@@ -9,20 +9,23 @@ export const renderItem = (props, i, formInstance) => {
     isFormItem = false,
     renderer: Renderer,
     requiresForm = false,
+    initial_value,
     ...otherProps
   } = props
 
   if (requiresForm) otherProps.formInstance = formInstance
 
   if (!isFormItem) {
-    const { name, label, valuePropName, rules, ...other } = otherProps
+    const { name, label, valuePropName, rules, extra, ...other } = otherProps
     return (
       <Form.Item
         key={i}
         name={name}
+        initialValue={initial_value}
         label={label}
         valuePropName={valuePropName}
         rules={rules}
+        extra={extra}
       >
         <Renderer {...other} />
       </Form.Item>
@@ -44,46 +47,34 @@ renderItem.propTypes = {
  * @param {*} formInstance Ant Design form instance for analysis parameter selection
  */
 const AnalysisSelection = ({ formInstance }) => {
-  const [selectedType, setSelectedType] = React.useState('None')
+  const selectedType = Form.useWatch('type', formInstance) || 'None'
 
-  // Set initial values when either the form instance changes or the analysis type changes
-  React.useEffect(() => {
-    formInstance.setFieldsValue({ type: selectedType })
-    formInstance.setFieldsValue(
-      analysisOptions[selectedType].reduce((acc, opt) => {
-        return { ...acc, [opt.name]: opt.initial_value }
-      }, {}),
+  // Different analyses reuse field names with incompatible choices.
+  // Reset before mounting the next set of controls.
+  const resetOptions = () => {
+    const fields = Object.keys(formInstance.getFieldsValue()).filter(
+      (key) => key !== 'type',
     )
-  }, [selectedType, formInstance])
-
-  const onSubmit = (values) => {
-    values.type = selectedType
-    return values
+    formInstance.resetFields(fields)
   }
 
   return (
-    <>
-      <Select
-        value={selectedType}
-        onChange={setSelectedType}
-        style={{ width: '100%', marginBottom: 10 }}
-        options={Object.keys(analysisOptions).map((opt) => ({ value: opt, label: opt }))}
-      />
-      <Form
-        form={formInstance}
-        name={selectedType}
-        labelCol={{ span: 14 }}
-        size="small"
-        onFinish={onSubmit}
-      >
-        <Form.Item name="type" style={{ display: 'none' }}>
-          <Input value={selectedType} />
-        </Form.Item>
+    <Form form={formInstance} labelCol={{ span: 14 }} size="small" preserve={false}>
+      <Form.Item name="type" initialValue="None" style={{ marginBottom: 10 }}>
+        <Select
+          onChange={resetOptions}
+          options={Object.keys(analysisOptions).map((opt) => ({
+            value: opt,
+            label: opt,
+          }))}
+        />
+      </Form.Item>
+      <React.Fragment key={selectedType}>
         {analysisOptions[selectedType].map((fieldProps, i) =>
           renderItem(fieldProps, i, formInstance),
         )}
-      </Form>
-    </>
+      </React.Fragment>
+    </Form>
   )
 }
 

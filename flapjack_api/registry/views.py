@@ -11,29 +11,8 @@ from rest_framework_filters.backends import RestFrameworkFilterBackend
 from .models import *
 from .serializers import *
 from .permissions import *
+from .visibility import visible_strains, visible_through_study
 import django_filters
-
-
-def visible_through_study(user, path, own_owner=False):
-    """Rows reachable through a study the requester is allowed to read.
-
-    `path` is the query path from the model being filtered to Study, or the
-    empty string when filtering Study itself. Anonymous callers get the public
-    branch only; the owner and shared_with branches need a real user, and
-    comparing against AnonymousUser raises rather than matching nothing.
-
-    `own_owner` adds the model's own owner field, so a row you created stays
-    visible before it is used in any study. Only for models that have one:
-    Assay, Sample and Measurement do not, and asking for it raises FieldError.
-    """
-    prefix = f'{path}__' if path else ''
-    q = Q(**{f'{prefix}public': True})
-    if not user.is_authenticated:
-        return q
-    q |= Q(**{f'{prefix}owner': user}) | Q(**{f'{prefix}shared_with': user})
-    if own_owner:
-        q |= Q(owner=user)
-    return q
 
 
 def get_required_id(request):
@@ -97,6 +76,8 @@ class StudyFilter(FilterSet):
         # Filter the queryset handed in rather than re-querying Study, which
         # discarded any search term or prior filter in the chain.
         user = self.request.user
+        if not user.is_authenticated:
+            return qs.none() if value else qs
         return qs.filter(owner=user) if value else qs.exclude(owner=user)
 
 
@@ -221,7 +202,7 @@ class StudyViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         return Study.objects.filter(
-            visible_through_study(self.request.user, '')).distinct()
+            visible_through_study(self.request.user, '')).distinct().prefetch_related('shared_with')
 
     @action(detail=True, methods=['post'],
             permission_classes=[permissions.IsAuthenticated])
@@ -295,8 +276,8 @@ class StrainViewSet(viewsets.ModelViewSet):
     search_fields = ['name', 'description', 'sboluri']
 
     def get_queryset(self):
-        return Strain.objects.filter(visible_through_study(
-            self.request.user, own_owner=True, path='samples__assay__study')).distinct()
+        # A name may span several offset pages, even for one owner.
+        return visible_strains(self.request.user).order_by('pk')
 
 
 class ChemicalViewSet(viewsets.ModelViewSet):
@@ -363,7 +344,7 @@ class VectorAllViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Vector.objects.filter(visible_through_study(
-            self.request.user, own_owner=True, path='sample__assay__study')).distinct()
+            self.request.user, own_owner=True, path='sample__assay__study')).distinct().prefetch_related('dnas')
 
 
 class VectorViewSet(viewsets.ModelViewSet):
@@ -379,7 +360,7 @@ class VectorViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Vector.objects.filter(visible_through_study(
-            self.request.user, own_owner=True, path='sample__assay__study')).distinct()
+            self.request.user, own_owner=True, path='sample__assay__study')).distinct().prefetch_related('dnas')
 
 
 class SampleViewSet(viewsets.ModelViewSet):
@@ -409,7 +390,7 @@ class SampleViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Sample.objects.filter(visible_through_study(
-            self.request.user, 'assay__study')).distinct()
+            self.request.user, 'assay__study')).distinct().prefetch_related('strain', 'supplements')
 
 
 class SignalViewSet(viewsets.ModelViewSet):
@@ -472,14 +453,11 @@ class UserViewSet(viewsets.ReadOnlyModelViewSet):
             Q(username__iexact=identifier) | Q(email__iexact=identifier))
 
 
-# These five populate the dependent dropdowns in View. Read-only, and they
-# resolve their parent through the accessible-study predicate: without it any
-# study or assay id returns its contents regardless of owner.
+# Authenticated parent lookups for API clients. The viewer now sends
+# independent filters directly. Scope the parent before following relations.
 
 class AssaysInStudy(viewsets.ReadOnlyModelViewSet):
-    """
-    API endpoint that returns the objects related with a study
-    """
+    """List assays in a study. The id query parameter identifies the parent."""
     serializer_class = AssaySerializer
     queryset = Assay.objects.all()
     def get_queryset(self):
@@ -488,21 +466,17 @@ class AssaysInStudy(viewsets.ReadOnlyModelViewSet):
 
 
 class VectorInAssay(viewsets.ReadOnlyModelViewSet):
-    """
-    API endpoint that returns the objects related with a study
-    """
+    """List vectors used in an assay. The id query parameter identifies the parent."""
     serializer_class = VectorSerializer
     queryset = Vector.objects.all()
     def get_queryset(self):
         assay_id = get_required_id(self.request)
         samples = get_accessible_assay(self.request, assay_id).sample_set.all()
-        return Vector.objects.filter(sample__in=samples).distinct()
+        return Vector.objects.filter(sample__in=samples).distinct().prefetch_related('dnas')
 
 
 class StrainInAssay(viewsets.ReadOnlyModelViewSet):
-    """
-    API endpoint that returns the objects related with a study
-    """
+    """List strains present in an assay. The id query parameter identifies the parent."""
     serializer_class = StrainSerializer
     queryset = Strain.objects.all()
     def get_queryset(self):
@@ -513,9 +487,7 @@ class StrainInAssay(viewsets.ReadOnlyModelViewSet):
 
 
 class MediaInAssay(viewsets.ReadOnlyModelViewSet):
-    """
-    API endpoint that returns the objects related with a study
-    """
+    """List media used in an assay. The id query parameter identifies the parent."""
     serializer_class = MediaSerializer
     queryset = Media.objects.all()
     def get_queryset(self):
@@ -525,9 +497,7 @@ class MediaInAssay(viewsets.ReadOnlyModelViewSet):
 
 
 class SignalInAssay(viewsets.ReadOnlyModelViewSet):
-    """
-    API endpoint that returns the objects related with a study
-    """
+    """List signals measured in an assay. The id query parameter identifies the parent."""
     serializer_class = SignalSerializer
     queryset = Signal.objects.all()
     def get_queryset(self):

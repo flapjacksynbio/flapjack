@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import Q, prefetch_related_objects
 from registry.models import *
 from django_pandas.io import read_frame
 import pandas as pd
@@ -9,8 +9,8 @@ import time
 def accessible_samples(user):
     """Samples a user may read: own, public, or shared with them.
 
-    Same predicate the REST viewsets use, kept here so the websocket paths
-    cannot drift from it. No user matches nothing.
+    Socket callers must authenticate even to read public data. The REST
+    collection views separately allow anonymous public reads.
     """
     if user is None or not getattr(user, 'is_authenticated', False):
         return Sample.objects.none()
@@ -72,8 +72,8 @@ pretty_field_names = {
 def get_samples(filter, user=None):
     """Resolve a client-supplied filter to samples the user may read.
 
-    user defaults to None, which matches nothing, so forgetting to pass one
-    returns an empty queryset rather than the whole table.
+    Intersect nonempty selectors. A signal restricts observations later,
+    so it cannot select samples on its own. Missing users match nothing.
     """
     print('get_samples', flush=True)
     start = time.time()
@@ -116,12 +116,15 @@ def get_samples(filter, user=None):
     # and would otherwise return a sample once per matching strain.
     return s.distinct()
 
-# Get dataframe of measurement values for a set of samples in a query
-# -----------------------------------------------------------------------------------
 def get_measurements(samples, signals=None):
-    # Get measurements for a given samples
+    """Build the shared measurement, analysis and plotting table.
+
+    Callers must scope samples before entry. Sample and Signal_id stay numeric.
+    Supplement columns are numbered within a sample, starting at one.
+    """
     print('get_measurements', flush=True)
     start = time.time()
+    samples = list(samples)
     samp_ids = [samp.id for samp in samples]
     meas = Measurement.objects.filter(sample__id__in=samp_ids)
     # Filter by signal
@@ -136,7 +139,8 @@ def get_measurements(samples, signals=None):
     # row per (measurement, strain) pair. Consortium names are joined with '+',
     # matching vector naming, so grouping by Strain keeps a consortium together.
     strain_names = {}
-    for samp in Sample.objects.filter(id__in=samp_ids).prefetch_related('strain'):
+    prefetch_related_objects(samples, 'strain')
+    for samp in samples:
         names = sorted(st.name for st in samp.strain.all())
         strain_names[samp.id] = '+'.join(names) if names else None
     df_all['Strain'] = df_all['Sample'].map(strain_names)
@@ -219,7 +223,7 @@ def upload_measurements(df, sample, signal, user=None):
 
     user defaults to None, which owns nothing, so omitting it writes nothing.
     """
-    # df contains Time and Measurement for the given sample
+    # The wire protocol wraps each ID in a list but only uses its first item.
     measurements = []
     sig = Signal.objects.get(id=signal[0])
     try:

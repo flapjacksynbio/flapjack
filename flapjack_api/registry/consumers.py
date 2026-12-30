@@ -16,8 +16,44 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 from .upload import *
 from .models import *
 from .util import *
+from .visibility import visible_strains
 
 empty_dna_names = ['none', 'None', '']
+
+
+def resolve_strains(user, names):
+    """Resolve all names before creating anything. A name alone may be ambiguous."""
+    strains = dict.fromkeys(names)
+    for strain in visible_strains(user).filter(name__in=strains):
+        if strains[strain.name] is not None:
+            raise ValueError(
+                f'Ambiguous strain name {strain.name!r}. More than one visible '
+                'strain has this name. Please use a unique strain name.')
+        strains[strain.name] = strain
+    for name, strain in strains.items():
+        if strain is None:
+            strains[name] = Strain.objects.create(owner=user, name=name, description='')
+    return strains
+
+
+@database_sync_to_async
+def plate_strains(user, meta_dict):
+    """Resolve the whole plate so a later ambiguity cannot leave earlier samples."""
+    names = {}
+    for well in meta_dict.columns:
+        if str(meta_dict.loc['Media', well]).strip().upper() in ('NONE', 'NAN', ''):
+            continue
+        # The worksheet reader turns blank cells into numeric zero. Neither
+        # is the explicit text "None" used for a strain-free well.
+        cell = meta_dict.loc['Strains', well]
+        if not isinstance(cell, str) or not any(part.strip() for part in cell.split(',')):
+            raise ValueError(
+                f'Expected text in Strains at {well}. Use the literal None '
+                'for a strain-free well.')
+        parts = (part.strip() for part in cell.split(','))
+        names[well] = [part for part in parts if part and part.upper() != 'NONE']
+    strains = resolve_strains(user, (name for group in names.values() for name in group))
+    return {well: [strains[name] for name in group] for well, group in names.items()}
 
 
 @database_sync_to_async
@@ -35,6 +71,12 @@ logger = logging.getLogger(__name__)
 
 
 class MeasurementsConsumer(AsyncWebsocketConsumer):
+    """Read a filtered table or append observations to one existing sample.
+
+    The inner table is a JSON string in both directions. Instrument files
+    have a separate binary protocol in UploadConsumer.
+    """
+
     async def connect(self):
         # Both branches of receive() scope to this.
         self.user = self.scope["user"]
@@ -81,7 +123,13 @@ class MeasurementsConsumer(AsyncWebsocketConsumer):
             self.channel_name
         )
         
-class UploadConsumer(AsyncWebsocketConsumer): 
+class UploadConsumer(AsyncWebsocketConsumer):
+    """Import one assay per connection. See docs/api/index.html.md for frames.
+
+    init_upload persists the assay, a binary frame supplies the file, then
+    metadata maps labels to IDs in the order sent in input_requests.
+    """
+
     def __init__(self, scope, **kwargs):
         super(UploadConsumer, self).__init__(scope, **kwargs)
         # for most attrs is not necessary to declared them, it is  
@@ -120,7 +168,7 @@ class UploadConsumer(AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def _signal_names_by_id(self, signal_ids):
-        """Resolve the user's chosen signal ids to their names in one query."""
+        """Map each chosen signal ID to its registry name."""
         return {s_id: Signal.objects.get(id=s_id).name for s_id in signal_ids}
 
     async def connect(self):
@@ -131,7 +179,6 @@ class UploadConsumer(AsyncWebsocketConsumer):
             self.channel_name
         )
 
-    # TO DO: setup message receiving and disconnection
     async def initialize_upload(self, data):
         self.machine = data['machine']
 
@@ -271,7 +318,6 @@ class UploadConsumer(AsyncWebsocketConsumer):
             col_dnas = data['dnas']
             # selected colonies when creating .json file with FluoPi's package
             sel_cols = data['Selected colonies']
-            # used for?
             cols_in_assay = len(sel_cols)
             col_per_assay = len(sel_cols)
             # radius in time for each colony
@@ -350,7 +396,7 @@ class UploadConsumer(AsyncWebsocketConsumer):
                 'The upload failed. Please check the file and try again.')
         
 
-    async def websocket_disconnect(self, message):
+    async def disconnect(self, code):
         await self.channel_layer.group_discard(
             "upload",
             self.channel_name
@@ -361,64 +407,43 @@ class UploadConsumer(AsyncWebsocketConsumer):
         columns = list(meta_dict.columns)
         meta_dnas = [k for k in list(meta_dict.index) if 'DNA' in k]
         meta_inds = [k for k in list(meta_dict.index) if 'chem' in k]
+        strains = await plate_strains(self.user, meta_dict)
         for well_idx, well in enumerate(columns):
             created = await self._upload_well(assay_id, meta_dict, dfs, metadata,
                                               signal_ids, dna_map, well,
-                                              meta_dnas, meta_inds)
+                                              meta_dnas, meta_inds, strains.get(well))
             if created:
                 await self.progress_update((well_idx + 1) / len(columns))
 
     @database_sync_to_async
     def _upload_well(self, assay_id, meta_dict, dfs, metadata, signal_ids,
-                     dna_map, well, meta_dnas, meta_inds):
+                     dna_map, well, meta_dnas, meta_inds, well_strains):
         """Create the sample and measurements for one well.
 
         Holds every database call for the well so it runs in a worker thread
         rather than on the event loop. Returns False for a skipped well.
         """
-        existing_med = [i.name for i in Media.objects.all()]
-        existing_str = [i.name for i in Strain.objects.all()]
-        existing_sup = [(s.chemical.id, s.concentration) for s in Supplement.objects.all()]
-        user_vectors = Vector.objects.filter(
-            Q(owner=self.user) |
-            Q(sample__assay__study__public=True) |
-            Q(sample__assay__study__shared_with=self.user) |
-            Q(sample__assay__study__owner=self.user)
-        ).distinct()
+        # Only wells without media are skipped. [] means a strain-free sample.
+        if well_strains is not None:
+            existing_med = [i.name for i in Media.objects.all()]
+            existing_sup = [(s.chemical.id, s.concentration) for s in Supplement.objects.all()]
+            user_vectors = Vector.objects.filter(
+                Q(owner=self.user) |
+                Q(sample__assay__study__public=True) |
+                Q(sample__assay__study__shared_with=self.user) |
+                Q(sample__assay__study__owner=self.user)
+            ).distinct()
 
-        # Metadata value for each well (sample): strain and media
-        s_media = meta_dict.loc['Media'][well]
-        s_strain = meta_dict.loc['Strains'][well]
-
-        # skip well if media==None
-        if str(s_media).strip().upper() not in ('NONE', 'NAN', ''):
             # create Media object
+            s_media = meta_dict.loc['Media'][well]
             if s_media not in existing_med:
                 media = Media(owner=self.user, name=s_media, description='')
                 media.save()
             else:
                 media = Media.objects.filter(name__exact=s_media)[0]
             
-            # The Strains cell may list several strains separated by commas,
-            # describing a consortium in one well.
-            well_strains = []
-            if s_strain.upper() != 'NONE':
-                for one_strain in str(s_strain).split(','):
-                    one_strain = one_strain.strip()
-                    if not one_strain or one_strain.upper() == 'NONE':
-                        continue
-                    if one_strain not in existing_str:
-                        strain = Strain(owner=self.user, name=one_strain, description='')
-                        strain.save()
-                        existing_str.append(one_strain)
-                    else:
-                        strain = Strain.objects.filter(name__exact=one_strain)[0]
-                    well_strains.append(strain)
-
-
             # Vector
-            # TO DO: this is assuming the user uses as Dna name the same name
-            # that is in the excel
+            # dna_map translates workbook labels to the selected registry IDs.
             
             # dna in this well (meta_dict.loc[meta_dnas][well])
             well_dnas = meta_dict.loc[meta_dnas][well]
@@ -433,7 +458,7 @@ class UploadConsumer(AsyncWebsocketConsumer):
                     vector_dna_ids.sort()
                     vectors_dna_ids.append(vector_dna_ids)
                 
-                # if colony dnas already exist in a vector, we assign that object
+                # Reuse a visible vector with the same collection of DNA IDs.
                 if well_dna_ids in vectors_dna_ids:
                     idx = vectors_dna_ids.index(well_dna_ids)
                     vector_id = vector_ids[idx]
@@ -535,8 +560,8 @@ class UploadConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def _fluopi_get_media_strain(self, media, strain):
         """Resolve or create the media and strain for a FluoPi assay."""
+        strain = resolve_strains(self.user, [strain])[strain]
         existing_med = [m.name for m in Media.objects.all()]
-        existing_str = [s.name for s in Strain.objects.all()]
 
         # Media
         if media not in existing_med:
@@ -544,13 +569,6 @@ class UploadConsumer(AsyncWebsocketConsumer):
             media.save()
         else:
             media = Media.objects.filter(name__exact=media)[0]
-
-        # Strain
-        if strain not in existing_str:
-            strain = Strain(owner=self.user, name=strain, description='')
-            strain.save()
-        else:
-            strain = Strain.objects.filter(name__exact=strain)[0]
 
         return media, strain
 

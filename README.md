@@ -46,8 +46,14 @@ remain publicly readable.
   Upload accepts a comma-separated list of strains per well.
 - Measurements from a consortium are grouped rather than duplicated. Retrieval returns
   one row per measurement regardless of how many strains a sample carries.
-- Strain names are unique, with a migration that merges pre-existing duplicates and
-  repoints affected samples.
+- Strains have unique IDs. Names can repeat, even for one owner. Use IDs when
+  assigning samples. A file import stops if a name matches multiple visible strains.
+
+**Upgrading an existing database** — Registry migration 0034 removes the unique
+constraint on strain names. It cannot restore rows merged by migration 0031.
+Before starting Compose on a database older than 0031, back it up and check for
+duplicate strain names. If any exist, stop and review the sample links first.
+The startup migration would otherwise merge those records across owners.
 
 ### Platform
 
@@ -112,12 +118,14 @@ missing. Never reuse the values in the tracked example file.
 
 ## API
 
-The REST and WebSocket API reference is in [`docs/api/`](docs/api/). A running instance
-also serves `GET /api/info/`, which returns the canonical HTTP and WebSocket base URLs so
-a client can discover the backend rather than hardcoding it.
+Start with the [API guide](docs/api/index.html.md) and [pyFlapjack](https://github.com/flapjacksynbio/pyflapjack)
+for authentication, measurement queries, uploads, analyses and plots. Agents can load the
+[HTTP OpenAPI contract](docs/api/openapi.yaml) and [WebSocket AsyncAPI contract](docs/api/asyncapi.yaml).
+Use `GET /api/info/` to discover a deployment's HTTP and WebSocket base URLs.
 
-A Python client is available at
-[pyFlapjack](https://github.com/flapjacksynbio/pyFlapjack).
+The [code map](docs/code-map.md) traces calls from the React UI to Django and includes test commands.
+
+Install the updated Python client from the adjacent checkout with `python -m pip install -e ../pyFlapjack`.
 
 ## Backups
 
@@ -137,10 +145,9 @@ from version control.
   implemented.
 - **Desktop only.** The interface is not designed for small screens, and the Manage menu
   in Browse opens on hover, so it cannot be reached by touch.
-- **Two analysis parameters are misleading.** In the velocity and indirect expression
-  rate analyses, selecting lowess does not change the result, which is always
-  Savitzky-Golay, and `pre_smoothing` sets the derivative window rather than applying a
-  separate pre-smoothing pass. Neither crashes. See
+- **Smoothing limitations.** Velocity and indirect expression rate take the
+  derivative from raw measurements. Use Savitzky-Golay windows of at least
+  three points and check the sampling interval. See
   [`docs/analysis-smoothing-report.md`](docs/analysis-smoothing-report.md) before
   quoting these parameters in a methods section.
 - **Dependencies are not pinned.** An image rebuilt much later may resolve different

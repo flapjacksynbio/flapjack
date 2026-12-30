@@ -2,6 +2,31 @@ import { Input, Checkbox } from 'antd'
 import ChemicalForm from './ChemicalForm'
 import SelectOrCreate from '../Forms/SelectOrCreate'
 import FunctionSelection from './FunctionSelection'
+import { integerFields } from './integerFields'
+
+const integerField = (name, initial_value, extra) => ({
+  name,
+  ...integerFields[name],
+  type: 'number',
+  step: 1,
+  rules: [{ required: true }],
+  initial_value,
+  extra,
+  renderer: Input,
+})
+
+const smoothing = [
+  integerField(
+    'pre_smoothing',
+    21,
+    'Use 3 or more. Even windows round up. Use more points than the requested widths.',
+  ),
+  integerField(
+    'post_smoothing',
+    21,
+    'Use 0–2 for no final smoothing. Larger even windows round up.',
+  ),
+]
 
 /**
  * Contains forms for the different analysis options.
@@ -81,85 +106,11 @@ export const baseAnalysisOptions = {
       renderer: Checkbox,
     },
   ],
-  'Mean Velocity': [
-    {
-      name: 'pre_smoothing',
-      label: 'Initial smoothing',
-      type: 'number',
-      step: 0.01,
-      rules: [{ required: true }],
-      initial_value: 21.0,
-      renderer: Input,
-    },
-    {
-      name: 'post_smoothing',
-      label: 'Final smoothing',
-      type: 'number',
-      step: 0.01,
-      rules: [{ required: true }],
-      initial_value: 21.0,
-      renderer: Input,
-    },
-  ],
-  'Max Velocity': [
-    {
-      name: 'pre_smoothing',
-      label: 'Initial smoothing',
-      type: 'number',
-      step: 0.01,
-      rules: [{ required: true }],
-      initial_value: 21.0,
-      renderer: Input,
-    },
-    {
-      name: 'post_smoothing',
-      label: 'Final smoothing',
-      type: 'number',
-      step: 0.01,
-      rules: [{ required: true }],
-      initial_value: 21.0,
-      renderer: Input,
-    },
-  ],
-  Velocity: [
-    {
-      name: 'pre_smoothing',
-      label: 'Initial smoothing',
-      type: 'number',
-      step: 0.01,
-      rules: [{ required: true }],
-      initial_value: 21.0,
-      renderer: Input,
-    },
-    {
-      name: 'post_smoothing',
-      label: 'Final smoothing',
-      type: 'number',
-      step: 0.01,
-      rules: [{ required: true }],
-      initial_value: 21.0,
-      renderer: Input,
-    },
-  ],
+  'Mean Velocity': smoothing,
+  'Max Velocity': smoothing,
+  Velocity: smoothing,
   'Expression Rate (indirect)': [
-    {
-      name: 'pre_smoothing',
-      label: 'Initial smoothing',
-      type: 'number',
-      step: 0.01,
-      rules: [{ required: true }],
-      initial_value: 21.0,
-      renderer: Input,
-    },
-    {
-      name: 'post_smoothing',
-      label: 'Final smoothing',
-      type: 'number',
-      step: 0.01,
-      rules: [{ required: true }],
-      initial_value: 21.0,
-      renderer: Input,
-    },
+    ...smoothing,
     {
       name: 'bg_correction',
       label: 'Std. Devs',
@@ -268,15 +219,7 @@ export const baseAnalysisOptions = {
       initial_value: 1e-2,
       renderer: Input,
     },
-    {
-      name: 'n_gaussians',
-      label: 'Num. gaussians',
-      type: 'integer',
-      step: 1,
-      rules: [{ required: true }],
-      initial_value: 20,
-      renderer: Input,
-    },
+    integerField('n_gaussians', 20),
     {
       name: 'bg_correction',
       label: 'Std. Devs',
