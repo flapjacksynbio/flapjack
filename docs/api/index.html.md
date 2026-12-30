@@ -75,12 +75,12 @@ For ordinary resources, GET the collection or `resource/{id}/`. POST to the coll
 | --- | --- | --- |
 | `study/` | name, description, public | doi (URL), shared_with (email array) |
 | `assay/` | study, name, machine, description, temperature | study is an ID |
-| `media/`, `strain/` | name, description | Strain names are globally unique. |
+| `media/`, `strain/` | name, description | Strain names can repeat, including for one owner. Save the returned ID. |
 | `dna/` | name | DNA part |
 | `vector/` | name, dnas | Array of DNA IDs. GET `vectorall/` expands parts. Use `vector/` for writes. |
 | `chemical/` | name, description | pubchemid (integer or null) |
 | `supplement/` | name, chemical, concentration | chemical is an ID |
-| `sample/` | assay, row, col, strain | strain is an **array of IDs**. media and vector accept an ID or null. Set supplements and sboluri by PATCH after POST. |
+| `sample/` | assay, row, col, strain | strain is an **array of IDs** visible to the caller. media and vector accept an ID or null. Set supplements and sboluri by PATCH after POST. |
 | `signal/` | name, description | color, e.g. `#00aa00` or `green` |
 | `measurement/` | sample, signal, time, value | sample and signal are IDs. No sboluri. |
 
@@ -154,7 +154,7 @@ A reply looks like this abbreviated frame.
 Parse the frame, then parse its **string** `data`. The result maps column names to objects keyed by row index strings. Join columns by those keys, which can be nonconsecutive. Empty results can be `{}`. `api.measurements(**query)` returns a pandas DataFrame directly.
 
 - `Sample` and `Signal_id` are IDs. `Signal`, `Study`, `Assay`, `Media` and `Vector` are names. Resolve foreign keys through REST if IDs are needed.
-- `Strain` joins sorted names with `+`. The other columns include `Time`, `Measurement`, `Row`, `Column` and `Color`.
+- `Strain` joins sorted names with `+`. Use `sample/{id}/` to recover the strain IDs when names repeat. The other columns include `Time`, `Measurement`, `Row`, `Column` and `Color`.
 - Supplement metadata includes `Chemical_id` as a list and numbered fields such as `Chemical_id1`, `Chemical1`, `Supplement1` and `Concentration1`. Missing values can be null. Do not assume the same chemical occupies position 1 in every sample.
 
 ### Append observations
@@ -259,6 +259,16 @@ Use `registry/upload` for **new assays**. Use the measurement socket for existin
 4. Read `input_requests.data`. Its `dna`, `chemical` and `signal` arrays name the labels to resolve via REST. Confirm ambiguous names with the user.
 5. Send IDs in exactly the returned order within each category. For labels `{"dna":["Insert"],"chemical":[],"signal":["GFP"]}`, send e.g. `{"type":"metadata","data":{"dna":[10],"chemical":[],"signal":[5]}}`.
 6. Read `progress.data` as a fraction from 0 to 1. Wait for `creation_done`. On `error` read the string `data`. Inspect the assay before retrying. The workflow is not atomic.
+
+### Strains in files
+
+The file supplies strain names separately from the DNA, chemical and signal ID
+mapping. For each name the importer reuses one exact match visible to the
+uploader or creates an owned strain if none is visible. Multiple visible matches
+produce an error before any samples or measurements are written. The assay
+created at `ready_for_file` remains. Inspect it before retrying. When a name
+cannot identify a strain unambiguously, create samples through REST with the
+intended strain IDs and use the measurement socket for the readings.
 
 ### FluoPi JSON
 

@@ -46,8 +46,14 @@ remain publicly readable.
   Upload accepts a comma-separated list of strains per well.
 - Measurements from a consortium are grouped rather than duplicated. Retrieval returns
   one row per measurement regardless of how many strains a sample carries.
-- Strain names are unique, with a migration that merges pre-existing duplicates and
-  repoints affected samples.
+- Strains have unique IDs. Names can repeat, even for one owner. Use IDs when
+  assigning samples. A file import stops if a name matches multiple visible strains.
+
+**Upgrading an existing database** — Registry migration 0034 removes the unique
+constraint on strain names. It cannot restore rows merged by migration 0031.
+Before starting Compose on a database older than 0031, back it up and check for
+duplicate strain names. If any exist, stop and review the sample links first.
+The startup migration would otherwise merge those records across owners.
 
 ### Platform
 

@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
 from .models import *
+from .visibility import visible_strains
 
 
 class StudySerializer(serializers.ModelSerializer):
@@ -123,8 +124,14 @@ class VectorSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
+class VisibleStrainField(serializers.PrimaryKeyRelatedField):
+    def get_queryset(self):
+        return visible_strains(self.context['request'].user)
+
+
 class SampleSerializer(serializers.ModelSerializer):
     id = serializers.ReadOnlyField()
+    strain = VisibleStrainField(many=True, allow_empty=False)
 
     def validate_assay(self, assay):
         if assay.study.owner_id != self.context['request'].user.pk:

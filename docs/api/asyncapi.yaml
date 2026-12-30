@@ -89,6 +89,8 @@ channels:
     address: /ws/registry/upload
     description: Begin → Ready → File → Names → Metadata → zero or more UploadProgress → Done. Map names to IDs
       in order. UploadError can interrupt. Ready means the assay exists.
+      Strain names are resolved separately from the ID mapping. Multiple visible
+      matches for a strain name stop the import before any samples are written.
     messages:
       Begin:
         $ref: '#/components/messages/Begin'

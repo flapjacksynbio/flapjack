@@ -946,7 +946,7 @@ paths:
                 $ref: '#/components/schemas/Strain'
         default:
           $ref: '#/components/responses/Error'
-      description: Names are globally unique.
+      description: Strain names can repeat. Save the returned ID for sample assignments.
   /strain/{id}/:
     get:
       operationId: getStrain
@@ -2574,7 +2574,7 @@ components:
           type: string
       additionalProperties: false
     Strain:
-      description: Names are globally unique.
+      description: The ID identifies the strain. Names can repeat even for a single owner.
       type: object
       properties:
         id:
