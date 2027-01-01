@@ -1,0 +1,8 @@
+{
+  "study": {"name": "Example measurements", "description": "Synthetic test values only"},
+  "assay": {"name": "Example plate", "temperature": 25},
+  "source": {"file": "example.csv", "time_unit": "min"},
+  "columns": {"sample": "Sample", "time": "Minutes", "vector": "Construct"},
+  "supplements": {"Input": {"column": "Dose", "unit": "mM"}},
+  "signals": {"Reporter (AU)": {"column": "Reporter", "unit": "AU"}}
+}

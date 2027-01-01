@@ -1,0 +1,5 @@
+Sample,Construct,Dose,Minutes,Reporter
+A,Example A,0,0,0
+A,Example A,0,30,1
+B,Example B,,0,2
+B,Example B,,30,3

@@ -76,7 +76,7 @@ For ordinary resources, GET the collection or `resource/{id}/`. POST to the coll
 | `study/` | name, description, public | doi (URL), shared_with (email array) |
 | `assay/` | study, name, machine, description, temperature | study is an ID |
 | `media/`, `strain/` | name, description | Strain names are globally unique. |
-| `dna/` | name | DNA part |
+| `dna/` | name | DNA part with optional `sequence` |
 | `vector/` | name, dnas | Array of DNA IDs. GET `vectorall/` expands parts. Use `vector/` for writes. |
 | `chemical/` | name, description | pubchemid (integer or null) |
 | `supplement/` | name, chemical, concentration | chemical is an ID |
@@ -151,6 +151,8 @@ Use these authenticated HTTP endpoints for tabular datasets. Existing WebSocket 
 }
 ```
 
+- The DNA endpoint and bulk imports accept an optional `sequence` of IUPAC DNA letters (`ACGTRYSWKMBDHVN`). The API removes whitespace and converts letters to uppercase. Blank, null and oversized sequences (over 100,000 bases) become null. The server logs a warning for oversized sequences. Invalid letters within the limit return HTTP 400.
+- In bulk imports, include `sequence` only for new samples with `vector_name` and no `vector_id`. Repeat the same sequence for each reading of that sample. Bulk exports omit sequences.
 - Required row fields are nonnegative integer `row` and `col`, an owned `signal_id`, and finite `time` and `value`. Optional sample metadata includes `vector_id`, `vector_name`, `media_id`, `strain_ids` and `supplement_ids`. Use owned IDs for new samples. Source measurement, study, assay and sample IDs and signal names are ignored. Remap reference IDs before moving data between installations.
 - Coordinates identify one sample within the destination assay. Use consistent metadata for each sample. An existing vector ID reuses that vector. A name alone creates a DNA entry and vector per new sample, even if names repeat. Existing samples must be unambiguous and match supplied metadata. No existing metadata is updated.
 - Validation with `dry_run: true` returns 200 and predicted counts without writes. Omit it or set false to commit. A 201 response includes `dry_run`, `measurements_created`, `samples_created`, `vectors_created`, plus `sample_ids` and `measurement_ids` in input order.

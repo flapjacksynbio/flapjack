@@ -1,0 +1,17 @@
+# BIOFAB promoter × BCD benchmark
+
+The import covers the balanced BW25113 promoter × BCD panel in [Mutalik et al., Nature Methods (2013)](https://doi.org/10.1038/nmeth.2404). It excludes T7, the separate regulated panel, other libraries and the companion paper. There are 616 published means, with no individual cell events or replicate-level readings.
+
+## Sources and checks
+
+- [Supplementary Figures 24 and 25](https://static-content.springer.com/esm/art%3A10.1038%2Fnmeth.2404/MediaObjects/41592_2013_BFnmeth2404_MOESM321_ESM.pdf), PDF pages 27–28, contain the GFP and RFP matrices in AU. GFP.csv and RFP.csv preserve the printed ordering and two-decimal values. The matrices are transcriptions from raster tables. During extraction all 616 numeric cells passed a digit-shape consistency check across the images. This is a check for transcription errors, not an independent biological measurement. PDF SHA-256 is a278b5f7ac50d1a4883a3b3042a67936519a53858ac11e145a997ccd048c1c3b.
+- [Supplementary Data 1](https://static-content.springer.com/esm/art%3A10.1038%2Fnmeth.2404/MediaObjects/41592_2013_BFnmeth2404_MOESM322_ESM.xls) provides construct, part and strain identifiers. The join uses reporter, BCD and promoter names. The CSV preserves the specific sFAB IDs and backbone metadata. The database links pFAB vectors to the three named parts and uses the common BW25113 host.
+- [Supplementary Data 2](https://static-content.springer.com/esm/art%3A10.1038%2Fnmeth.2404/MediaObjects/41592_2013_BFnmeth2404_MOESM323_ESM.xls) provides the paired records for promoter sequences. The boundaries and zero-based offsets follow Supplementary Table 1. Only promoter DNA is populated. The fluorescence values are for the whole constructs.
+- Run `python biofab-data/extract.py DIRECTORY` with xlrd 2.0.2 to regenerate constructs.csv and promoters.csv from the two original XLS files. The script checks file hashes.
+- Preview with `python scripts/import_biofab.py`. For the saved session use `../pyflapjack/.venv/bin/python scripts/import_biofab.py --session --commit`. Study coordinates are table positions and time zero denotes an endpoint. Temperature is recorded as 37 °C following the [BCD collection metadata](https://wanglab.net/biopartsdb/parts/BCD.html). A second import verifies existing records.
+
+## Frozen model evaluation
+
+Run `python scripts/evaluate_biofab.py` with the MPRA embedding environment and SciPy. It writes metrics.json. Each reporter contributes 14 targets, each the mean log2 published fluorescence over 22 BCDs. No controls were included in MPRA head training. We evaluated the 14 published sequences directly and separately averaged log2 predictions across the same eight MPRA backgrounds used in the Cello evaluation. All 112 windows differ from the original non-control MPRA rows. These alternate windows are model inputs only and do not represent measured BIOFAB constructs.
+
+Spearman and Pearson correlations use frozen scores. The exploratory two-sided permutation p-values use 100,000 random permutations and are unadjusted for multiple comparisons. The two reporters share promoters and are highly correlated. To assess numerical transfer across incompatible units we separately fit a slope and intercept using 13 promoters and evaluate the excluded promoter, repeated for all 14. The slope is unrestricted, so even a reversed ranking can improve this calibrated error. Compare RMSE in log2 fluorescence to the training mean in each fold. Neither frozen head was retrained.
